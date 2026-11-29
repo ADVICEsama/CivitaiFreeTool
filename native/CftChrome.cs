@@ -23,10 +23,9 @@ namespace CftNative {
     public void Repaint(){RedrawWindow(Handle,IntPtr.Zero,IntPtr.Zero,0x485);}
     public void BeginResize(int edge){
       if(edge<1||edge>8||IsZoomed(Handle))return;
-      // 常态不添加 THICKFRAME，避免 WinForms 无框窗口留下旧尺寸非客户区白框。
-      int style=GetWindowLong(Handle,-16);SetWindowLong(Handle,-16,style|0x00040000);Refresh();
+      // WS_THICKFRAME 常驻，这里只需把缩放循环交还给系统（拖边、贴边吸附都由 Windows 处理）
       try{ReleaseCapture();SendMessage(Handle,0x112,(IntPtr)(0xf000|edge),IntPtr.Zero);}
-      finally{if(Handle!=IntPtr.Zero){SetWindowLong(Handle,-16,GetWindowLong(Handle,-16)&~0x00040000);Refresh();Repaint();}}
+      finally{if(Handle!=IntPtr.Zero){Repaint();}}
     }
     public bool InSizeMove { get; private set; }
     public event EventHandler SizeMoveChanged;
@@ -38,7 +37,13 @@ namespace CftNative {
     }
     public int TitleHeight=48, Edge=6, ControlsWidth=138;
     int oldStyle;
-    public Frame(IntPtr hwnd) { AssignHandle(hwnd);oldStyle=GetWindowLong(hwnd,-16);SetWindowLong(hwnd,-16,(oldStyle & ~0x00c40000)|0x00010000|0x00020000|0x00080000);Refresh(); }
+    public Frame(IntPtr hwnd) {
+      AssignHandle(hwnd);
+      oldStyle=GetWindowLong(hwnd,-16);
+      // 只去掉标题栏(WS_CAPTION)，保留 WS_THICKFRAME：拖边缩放、贴边吸附、双击最大化都靠它。
+      SetWindowLong(hwnd,-16,(oldStyle & ~0x00C00000)|0x00040000|0x00010000|0x00020000|0x00080000);
+      Refresh();
+    }
     public void Refresh() { SetWindowPos(Handle,IntPtr.Zero,0,0,0,0,0x37); }
     public int Hit(int x,int y) {
       RECT r;GetWindowRect(Handle,out r);x-=r.L;y-=r.T;

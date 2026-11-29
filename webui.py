@@ -15,7 +15,7 @@ import uuid
 
 import webview
 
-APP_VERSION = "3.0.28"
+APP_VERSION = "3.0.29"
 
 from functools import wraps
 
@@ -80,16 +80,15 @@ def _save_cover_image(image, dest):
 
 
 def _write_cover_everywhere(model_path, image):
-    """SD WebUI 只认 <模型>.<ext> / <模型>.preview.<ext>，不认 CFT 的 .cover.png。
+    """把封面写成 SD WebUI 认的命名，同时软件自己也读得到。
 
-    这里把同一张图写进：
-      1) 所有已存在的 WebUI 命名文件（覆盖掉旧的，保证 WebUI 里立刻变）
-      2) 没有的话新建 <模型>.preview.png（WebUI 一定会读到）
-      3) 始终同步 <模型>.cover.png（CFT 自己的最高优先级）
+    WebUI 只认 <模型>.<ext> 与 <模型>.preview.<ext>，不认 .cover.png；
+    所以这里一律写 <模型>.png，并顺手清掉历史遗留的 .cover.* 文件。
     返回写过的文件列表。
     """
     base, _ = os.path.splitext(model_path)
     written = []
+    # 1) 覆盖已存在的 WebUI 预览文件（<模型>.png / <模型>.preview.png …）
     for ext in _WEBUI_PREVIEW_EXTS:
         for cand in ("%s.%s" % (base, ext), "%s.preview.%s" % (base, ext)):
             if os.path.isfile(cand):
@@ -98,6 +97,15 @@ def _write_cover_everywhere(model_path, image):
                     written.append(cand)
                 except Exception:
                     pass
+    # 2) 没有可覆盖的就直接写 <模型>.png（WebUI 首选，软件也认）
+    if not written:
+        try:
+            target = base + ".png"
+            _save_cover_image(image, target)
+            written.append(target)
+        except Exception:
+            pass
+    # 3) 兜底：万一 .png 写不进去，退回 .preview.png
     if not written:
         try:
             target = base + ".preview.png"
@@ -105,13 +113,14 @@ def _write_cover_everywhere(model_path, image):
             written.append(target)
         except Exception:
             pass
-    cft_target = base + ".cover.png"
-    if not any(os.path.abspath(w) == os.path.abspath(cft_target) for w in written):
-        try:
-            _save_cover_image(image, cft_target)
-            written.append(cft_target)
-        except Exception:
-            pass
+    # 4) 清掉历史遗留的 .cover.*，否则它优先级更高会把新图盖住
+    for ext in _WEBUI_PREVIEW_EXTS:
+        stale = "%s.cover.%s" % (base, ext)
+        if os.path.isfile(stale):
+            try:
+                os.remove(stale)
+            except Exception:
+                pass
     return written
 
 

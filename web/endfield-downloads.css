@@ -253,3 +253,14 @@ html[data-endfield=true] #dlHistoryTable tr[data-history-id]>.c-file{display:fle
 html[data-endfield=true] #dlHistoryTable .history-file-copy{display:flex;flex-direction:column;justify-content:center;gap:4px;width:100%;min-height:0}
 html[data-endfield=true] #dlHistoryTable thead{position:relative;top:auto}
 html[data-endfield=true] #dlQueueActions #dlShowHud{display:inline-grid!important;visibility:visible;flex:none}
+
+/* 下载页整体可滚动：内容高于窗口时能滚到最后一行，避免最后一条模型被窗口裁掉 */
+html body #page-dlmanager.page{
+  height: var(--app-height, 100vh);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 20px;
+  box-sizing: border-box;
+}
+html body #page-dlmanager > .card{ height: auto; min-height: 0; }
+html body #page-dlmanager .table-wrap{ max-height: none; }
