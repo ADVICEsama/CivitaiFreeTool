@@ -674,7 +674,7 @@ async function pickFolderModal(options = {}) {
     });
     list.innerHTML = visible.map((r) =>
       '<div class="fp-item" role="option" data-path="' + esc(r.path) + '" title="' + esc(r.path) + '" style="--fp-depth:' + (q ? 0 : Math.min(r.depth, 10)) + '">' +
-      '<div class="fp-name">' + (branches.has(r.path) ? '<button type="button" class="fp-fold" data-fold="' + esc(r.path) + '" aria-label="折叠或展开 ' + esc(r.label) + '" aria-expanded="' + (!folded.has(r.path)) + '">' + _icon('chevron-down') + '</button>' : '<span class="fp-fold-space"></span>') + _icon("folder") + '<span class="fp-folder-label">' + esc(r.label) + '</span><button type="button" class="fp-star" data-favorite="' + esc(r.path) + '" aria-label="' + (favorites.has(r.path)?'取消收藏':'收藏') + ' ' + esc(r.label) + '" aria-pressed="' + favorites.has(r.path) + '">' + _icon('star') + '</button></div>' +
+      '<div class="fp-name">' + (branches.has(r.path) ? '<button type="button" class="fp-fold" data-fold="' + esc(r.path) + '" aria-label="折叠或展开 ' + esc(r.label) + '" aria-expanded="' + (!folded.has(r.path)) + '" data-open="' + (!folded.has(r.path)) + '">' + _icon('chevron-down') + '</button>' : '<span class="fp-fold-space"></span>') + _icon("folder") + '<span class="fp-folder-label">' + esc(r.label) + '</span><button type="button" class="fp-star" data-favorite="' + esc(r.path) + '" aria-label="' + (favorites.has(r.path)?'取消收藏':'收藏') + ' ' + esc(r.label) + '" aria-pressed="' + favorites.has(r.path) + '">' + _icon('star') + '</button></div>' +
       '<div class="fp-path" title="' + esc(r.path) + '">' + esc(r.path) + "</div></div>").join("") ||
       '<div class="fp-empty">' + (rows.length ? "没有匹配的分类；清空搜索可查看全部" : "尚未配置模型目录，请前往设置添加") + "</div>";
     $("#fpCount", dlg).textContent = visible.length + " / " + rows.length + " 个目录";
@@ -735,7 +735,14 @@ async function pickFolderModal(options = {}) {
       const path = toggle.dataset.fold;
       folded.has(path) ? folded.delete(path) : folded.add(path);
       savePicker({folder_picker_folded:Array.from(folded)});
-      render(); list.querySelector('[data-fold="' + CSS.escape(path) + '"]')?.focus();
+      render();
+        if (!folded.has(path)) {
+          list.querySelectorAll('.fp-item').forEach((row) => {
+            const p = row.dataset.path || '';
+            if (p !== path && (p.startsWith(path + '/') || p.startsWith(path + '\\'))) row.classList.add('fp-row-enter');
+          });
+        }
+        list.querySelector('[data-fold="' + CSS.escape(path) + '"]')?.focus();
       return;
     }
     const it = e.target.closest(".fp-item");
@@ -1310,8 +1317,8 @@ $("#dlTable tbody").addEventListener("contextmenu", (e) => {
   menu.style.left = (e.clientX / zf) + "px";
   menu.style.top = (e.clientY / zf) + "px";
   const mr = menu.getBoundingClientRect();
-  if (mr.right > window.innerWidth) menu.style.left = Math.max(0, window.innerWidth - mr.width) + "px";
-  if (mr.bottom > window.innerHeight) menu.style.top = Math.max(0, window.innerHeight - mr.height) + "px";
+  if (mr.right > window.innerWidth) menu.style.left = Math.max(0, (window.innerWidth - mr.width) / zf) + "px";
+  if (mr.bottom > window.innerHeight) menu.style.top = Math.max(0, (window.innerHeight - mr.height) / zf) + "px";
 });
 $("#ctxMenu").addEventListener("click", async (e) => {
   const item = e.target.closest("[data-act^=dl_]");
@@ -1777,8 +1784,8 @@ $("#mmTable thead").addEventListener("contextmenu", (e) => {
     menu.style.top = (parseFloat(menu.style.top) + dy) + "px";
   }
   const mr = menu.getBoundingClientRect();
-  if (mr.right > window.innerWidth) menu.style.left = Math.max(0, window.innerWidth - mr.width) + "px";
-  if (mr.bottom > window.innerHeight) menu.style.top = Math.max(0, window.innerHeight - mr.height) + "px";
+  if (mr.right > window.innerWidth) menu.style.left = Math.max(0, (window.innerWidth - mr.width) / zf2) + "px";
+  if (mr.bottom > window.innerHeight) menu.style.top = Math.max(0, (window.innerHeight - mr.height) / zf2) + "px";
 });
 $("#ctxMenu").addEventListener("click", (e) => {
   const item = e.target.closest("[data-col]");

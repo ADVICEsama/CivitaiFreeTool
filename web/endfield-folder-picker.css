@@ -93,3 +93,10 @@ html[data-endfield=true] .ef-folder-band>.fp-path-summary:after{content:''}
 html[data-endfield=true] .ef-folder-band>.fp-path-summary>span{text-align:right}
 html[data-endfield=true] .ef-folder-band>.fp-path-summary #fpSelected{margin:0;text-align:center}
 @media(max-width:700px){html[data-endfield=true] .ef-folder-band>.fp-path-summary{grid-template-columns:34px minmax(0,max-content) 34px;gap:7px}}
+
+/* 文件夹折叠：箭头旋转过渡 + 展开时子行滑入 */
+html[data-endfield=true] .ef-folder-band .fp-fold>.ic{ transition: transform .16s ease; }
+html[data-endfield=true] .ef-folder-band .fp-fold[aria-expanded=false]>.ic,
+html[data-endfield=true] .ef-folder-band .fp-fold[data-open=false]>.ic{ transform: rotate(-90deg); }
+@keyframes fpRowIn{ from{ opacity:0; transform: translateY(-4px); } to{ opacity:1; transform:none; } }
+html[data-endfield=true] .ef-folder-band .fp-item.fp-row-enter{ animation: fpRowIn .16s ease-out; }

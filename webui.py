@@ -15,7 +15,7 @@ import uuid
 
 import webview
 
-APP_VERSION = "3.0.29"
+APP_VERSION = "3.0.30"
 
 from functools import wraps
 
