@@ -4197,6 +4197,17 @@ $("#ctxMenu").addEventListener("click", async (e) => {
       if (!(await confirmBox("确定将「" + (ctxRow.name || path) + "」移入回收站？"))) return;
       const res = await api.call("rm_file", path);
       setStatus(res && res.msg ? res.msg : "已删除");
+      // 粒化消散：卡片被切成微粒后自行移除，下方卡片接力
+      try{
+        if(!res || res.ok !== false){
+          const card=[...document.querySelectorAll('#mmMasonry .ms-card,#mmTable tbody tr[data-path]')]
+            .find(el=>el.dataset && el.dataset.path===path);
+          if(card){
+            const box=card.getBoundingClientRect();
+            window.CFTParticleVanish?.run(card,{origin:{x:box.left+box.width/2,y:box.top+box.height/2}});
+          }
+        }
+      }catch(_){}
       await api.call("scan_models");
       pollMmScan();
     }
