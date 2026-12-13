@@ -446,11 +446,23 @@ function isModelFavorite(path){
   return !!key && (state.cfg.model_favorites||[]).some(p=>normalizedModelPath(p)===key);
 }
 async function toggleModelFavorite(path){
+  // 重渲染前先量出按钮位置：粒子喷射用固定坐标，不受 renderMm 重建节点影响
+  const willLike=!isModelFavorite(path);
+  let burstRect=null;
+  try{ burstRect=window.CFTFavoriteBurst?.captureRect(path)||null; }catch(_){}
   try{
     const result=await api.call('toggle_model_favorite',path);
     if(!result?.ok){showToast(result?.msg||'收藏保存失败');return;}
     state.cfg.model_favorites=result.favorites;renderMm();
     const button=$('#dFavorite');if(button && normalizedModelPath(detailRow?.path)===normalizedModelPath(path))button.setAttribute('aria-pressed',String(isModelFavorite(path)));
+    try{
+      let icon=null;
+      for(const b of document.querySelectorAll('.model-fav-toggle')){
+        const c=b.closest('[data-path]');
+        if(c && c.dataset.path===path){icon=b;break;}
+      }
+      window.CFTFavoriteBurst?.fire(burstRect,willLike,icon);
+    }catch(_){}
     showToast(result.favorite?'已收藏并置顶':'已取消收藏置顶');
   }catch(_){showToast('收藏保存失败');}
 }
