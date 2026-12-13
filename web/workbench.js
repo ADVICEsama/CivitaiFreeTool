@@ -455,14 +455,7 @@ async function toggleModelFavorite(path){
     if(!result?.ok){showToast(result?.msg||'收藏保存失败');return;}
     state.cfg.model_favorites=result.favorites;renderMm();
     const button=$('#dFavorite');if(button && normalizedModelPath(detailRow?.path)===normalizedModelPath(path))button.setAttribute('aria-pressed',String(isModelFavorite(path)));
-    try{
-      let icon=null;
-      for(const b of document.querySelectorAll('.model-fav-toggle')){
-        const c=b.closest('[data-path]');
-        if(c && c.dataset.path===path){icon=b;break;}
-      }
-      window.CFTFavoriteBurst?.fire(burstRect,willLike,icon);
-    }catch(_){}
+    try{ window.CFTFavoriteBurst?.fire(burstRect,willLike,null,path); }catch(_){}
     showToast(result.favorite?'已收藏并置顶':'已取消收藏置顶');
   }catch(_){showToast('收藏保存失败');}
 }

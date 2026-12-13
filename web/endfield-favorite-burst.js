@@ -1,4 +1,4 @@
-/* 收藏粒子喷射点赞反馈 —— Heart Particle Spray Burst
+/* 收藏粒子喷射点赞反馈 —— Heart Particle Spray Burst（粒子已改为金色星标，与收藏按钮同一图形）
  *
  * 参数完整移植自参考实现 heart-particle-spray-burst（Expo / Skia 版 SwiftUI Canvas 移植）：
  *   粒子数 26（前 18 颗心形 + 后 8 个圆点）、阻力 drag 3.3、扇形角度、速度、延迟、
@@ -14,10 +14,10 @@
 (function () {
   'use strict';
 
-  // ── 调色板（与参考实现一致） ──
-  var RED = [1.0, 0.24, 0.31];
-  var CORAL = [1.0, 0.42, 0.4];
-  var DEEP = [0.86, 0.12, 0.24];
+  // ── 调色板：参考实现的红系按用户要求换成金色系（数量/配比/阈值不变） ──
+  var GOLD = [1.0, 0.937, 0.004];      // #ffef01 主题强调色
+  var GOLD_LIGHT = [1.0, 0.83, 0.25];  // #ffd440
+  var GOLD_DEEP = [0.85, 0.62, 0.05];  // #d99e0d
 
   // ── 物理常量（与参考实现一致） ──
   var COUNT = 26;
@@ -64,29 +64,25 @@
 
   function rngRange(g, a, b) { return a + (b - a) * rngNext(g); }
 
-  // ── 心形路径（与参考实现同样的三段贝塞尔） ──
-  var HEART = null;
-  function heartPath() {
-    if (HEART) return HEART;
-    var p = new Path2D();
-    p.moveTo(0, 0.92);
-    p.bezierCurveTo(-0.32, 0.62, -1, 0.22, -1, -0.22);
-    p.bezierCurveTo(-1, -0.56, -0.8, -0.8, -0.5, -0.8);
-    p.bezierCurveTo(-0.27, -0.8, -0.08, -0.68, 0, -0.5);
-    p.bezierCurveTo(0.08, -0.68, 0.27, -0.8, 0.5, -0.8);
-    p.bezierCurveTo(0.8, -0.8, 1, -0.56, 1, -0.22);
-    p.bezierCurveTo(1, 0.22, 0.32, 0.62, 0, 0.92);
-    p.closePath();
-    HEART = p;
-    return p;
+  // ── 粒子图形：与收藏按钮同一个星标路径（40×40 viewBox，取自 endfield-models.js 的 favoriteIcon） ──
+  var STAR = null;
+  function thumbPath() {
+    if (STAR) return STAR;
+    STAR = new Path2D(
+      'M7 18h6l-4 14H3Zm9-5h6l-5 19h-6Zm6 6h9l-3 10-9 3 2-6h3l1-3h-4Z' +
+      'm7-15 2 5 5 2-5 2-2 5-2-5-5-2 5-2Z'
+    );
+    return STAR;
   }
 
   function drawHeart(ctx, x, y, r, rot) {
-    var p = heartPath();
+    var p = thumbPath();
     ctx.save();
     ctx.translate(x, y);
     if (rot !== 0) ctx.rotate(rot);
-    ctx.scale(r, r);
+    var k = r / 15.5;             // 按星形墨迹实际范围归一，视觉尺寸与参考心形相当
+    ctx.scale(k, k);
+    ctx.translate(-20, -20);
     ctx.fill(p);
     ctx.restore();
   }
@@ -154,7 +150,7 @@
       var alpha = Math.min(1, (1 - p) * 3.2) * (isDot ? 0.85 : 1);
       var px = ox + x * u;
       var py = oy + y * u;
-      var col = tint < 0.34 ? CORAL : tint < 0.8 ? RED : DEEP;
+      var col = tint < 0.34 ? GOLD_LIGHT : tint < 0.8 ? GOLD : GOLD_DEEP;
 
       g2d.fillStyle = rgba(col, alpha);
       if (isDot || r < 1.1 * u) {
@@ -176,13 +172,13 @@
 
   // ── 柔光（radial gradient，与参考实现同参数） ──
   function drawGlow(g2d, cx, cy, dt, u) {
-    var g = Math.exp(-dt * 3.4) * 0.5;
+    var g = Math.exp(-dt * 3.4) * 0.34;
     if (g <= 0.002) return;
-    var R = (58 + 60 * easeOut(dt / 0.6)) * u;
+    var R = (44 + 46 * easeOut(dt / 0.6)) * u;
     var grad = g2d.createRadialGradient(cx, cy, 0, cx, cy, R);
-    grad.addColorStop(0, rgba(RED, 1 * g));
-    grad.addColorStop(0.55, rgba(RED, 0.25 * g));
-    grad.addColorStop(1, rgba(RED, 0));
+    grad.addColorStop(0, rgba(GOLD, 1 * g));
+    grad.addColorStop(0.55, rgba(GOLD, 0.25 * g));
+    grad.addColorStop(1, rgba(GOLD, 0));
     g2d.fillStyle = grad;
     g2d.beginPath();
     g2d.arc(cx, cy, R, 0, Math.PI * 2);
@@ -193,7 +189,7 @@
   function drawRing(g2d, cx, cy, dt, u) {
     var p = easeOut(dt / 0.55);
     var rr = (9 + 17 * p) * u;
-    g2d.strokeStyle = rgba(CORAL, 0.7 * (1 - p));
+    g2d.strokeStyle = rgba(GOLD_LIGHT, 0.7 * (1 - p));
     g2d.lineWidth = Math.max(0.5, (2.6 * (1 - p) + 0.3) * u);
     g2d.beginPath();
     g2d.arc(cx, cy, rr, 0, Math.PI * 2);
@@ -233,7 +229,12 @@
         ? 0.075 * Math.exp(-beatPh * 7) * Math.sin(beatPh * 15) * Math.min(1, (dt - 0.9) * 3)
         : 0;
 
-      // 图标自身的弹簧缩放
+      // 图标自身的弹簧缩放（列表重渲染会换掉节点，这里按 path 重新绑定）
+      b.frames++;
+      if ((!b.icon || !b.icon.isConnected) && b.path && b.frames < 40) {
+        var live = findToggle(b.path);
+        if (live && live.isConnected) b.icon = live;
+      }
       if (b.icon && b.icon.isConnected) {
         var s = squish * (b.liked ? pop + Math.max(0, beat) : pop);
         b.icon.style.transformOrigin = '50% 50%';
@@ -283,7 +284,7 @@
     return btn ? rectOf(btn) : null;
   }
 
-  function fire(rect, liked, iconEl) {
+  function fire(rect, liked, iconEl, path) {
     if (!rect) return;
     syncSize();
     var u = Math.max(0.55, Math.min(rect.width, rect.height) / 32);
@@ -296,6 +297,8 @@
       liked: !!liked,
       seedFix: seedFix,
       icon: iconEl || null,
+      path: path || null,
+      frames: 0,
     });
     start();
   }
@@ -311,7 +314,7 @@
     // 参考实现的常量快照，供测试比对
     constants: {
       COUNT: COUNT, DOT_FROM: DOT_FROM, DRAG: DRAG,
-      RED: RED, CORAL: CORAL, DEEP: DEEP,
+      GOLD: GOLD, GOLD_LIGHT: GOLD_LIGHT, GOLD_DEEP: GOLD_DEEP,
     },
   };
 
