@@ -76,12 +76,16 @@ html[data-endfield=true] body.external-model-detail-open #detailPanel .dt-desc-c
 /* An image opened from model information must cover its parent dialog. */
 html body .image-viewer{z-index:200000}
 /* Shared centered workspaces: enlarge useful content without edge-to-edge mouse travel. */
+html[data-endfield=true] body :is(.folder-picker.ef-folder-band,.update-whitelist-dialog,#fontMenu .font-picker-dialog){
+  /* --app-height is already in layout pixels. Leave room for the hanging footer. */
+  --band-height:calc(var(--app-height,100dvh) - clamp(60px, var(--app-height,100dvh) * .12, 180px));
+  box-sizing:border-box;
+  padding-inline:max(16px,calc((100% - min(88%,1600px))/2))!important;
+  min-height:0!important;
+  height:var(--band-height)!important;
+  max-height:var(--band-height)!important;
+}
 @media(min-width:701px) and (min-height:551px){
- html[data-endfield=true] body :is(.folder-picker.ef-folder-band,.update-whitelist-dialog,#fontMenu .font-picker-dialog){
-  padding-inline:max(28px,calc((100% - 1200px / var(--ui-zoom-factor,1))/2))!important;
-  height:min(calc(740px / var(--ui-zoom-factor,1)),calc(var(--app-height,100dvh) - 140px))!important;
-  max-height:calc(var(--app-height,100dvh) - 140px)!important;
- }
  html[data-endfield=true] body .folder-picker.ef-folder-band{padding-top:30px!important;padding-bottom:42px!important}
  html[data-endfield=true] .ef-folder-band .fp-layout{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px}
  html[data-endfield=true] .ef-folder-band .fp-choice{min-height:88px;max-height:120px;padding:14px 16px}
@@ -268,3 +272,354 @@ html[data-endfield=true] body .detail-tag-idx{background:var(--ef-yellow);color:
 html[data-endfield=true] body #mmTable tbody tr.sel-row td :is(span,strong,div,a,em,b,small){color:inherit!important}html[data-endfield=true] body #detailPanel .detail-tag-idx,html[data-endfield=true] body #detailMask .detail-tag-idx{color:#20271d!important}
 
 html[data-endfield=true] body .ef-model-filters :is(.ef-model-sort .ef-select-trigger,#mmSortDir,.ef-model-filter-popup>summary,.ef-model-filter-panel .ef-select-trigger){height:34px!important;min-height:34px!important;box-sizing:border-box;align-self:center}
+
+/* Respond to the actual zoomed workspace rather than physical screen breakpoints. */
+html[data-endfield=true] body .folder-picker.ef-folder-band{container:folderBand / size}
+@container folderBand (height < 480px) or (width < 690px){
+ html[data-endfield=true] body .ef-folder-band .fp-layout{display:flex;flex-direction:column;gap:12px;overflow:auto;overscroll-behavior:contain}
+ html[data-endfield=true] body .ef-folder-band .fp-browser{flex:0 0 max(220px,100%)}
+ html[data-endfield=true] body .ef-folder-band .fp-right{display:flex;flex-direction:column;flex:none;max-height:none;overflow:visible}
+ html[data-endfield=true] body .ef-folder-band .fp-model-card{flex:none;min-height:160px}
+ html[data-endfield=true] body .ef-folder-band>.fp-path-summary{transform:none;display:flex;align-items:center;min-width:0;max-width:100%;gap:6px}
+ html[data-endfield=true] body .ef-folder-band>.fp-path-summary #fpSelected{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+
+/* Short windows: keep a single scroll owner instead of squeezing the settings
+   panels between navigation and a wrapping action bar. */
+html[data-endfield=true] #page-settings{container:settingsPage / size}
+@container settingsPage (height < 560px) or (width < 580px){
+ html[data-endfield=true] body #page-settings>.card{overflow:auto;overscroll-behavior:contain;padding-inline:10px}
+ html[data-endfield=true] body #page-settings>.card>*{flex:none;min-width:0}
+ html[data-endfield=true] body #settingsForm .settings-panels{overflow:visible;padding-right:0}
+ html[data-endfield=true] body #settingsForm .settings-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible}
+ html[data-endfield=true] body #settingsForm .settings-tab{min-height:48px;min-width:0;padding:6px 2px;gap:4px}
+ html[data-endfield=true] body #settingsForm .setting-row{grid-template-columns:minmax(0,1fr);gap:10px}
+ html[data-endfield=true] body #page-settings>.card>.title-row{flex-wrap:wrap}
+}
+@container settingsPage (width < 350px){
+ html[data-endfield=true] body #settingsForm .settings-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container settingsPage (width >= 720px){
+ html[data-endfield=true] body #settingsForm .settings-nav{grid-template-columns:repeat(10,minmax(0,1fr))}
+}
+.page.api-key-locked .api-key-gate{overflow:auto;overscroll-behavior:contain;grid-template-columns:minmax(0,1fr);align-items:safe center}
+.page.api-key-locked .key-setup-card{min-width:0;overflow-wrap:anywhere}
+
+/* Keep dialog actions in flow when the header and footer alone fill the viewport. */
+html[data-endfield=true] :is(#fontMenu,#updateWhitelistMenu){container:pickerMask / size}
+@container pickerMask (height < 510px) or (width < 560px){
+ html[data-endfield=true] body :is(#fontMenu .font-picker-dialog,#updateWhitelistMenu .update-whitelist-dialog){
+   overflow:auto!important;overscroll-behavior:contain;padding-block:14px!important;gap:14px;
+ }
+ html[data-endfield=true] body :is(#fontMenu .font-picker-dialog,#updateWhitelistMenu .update-whitelist-dialog)>*{flex:none}
+ html[data-endfield=true] body #updateWhitelistMenu .wl-main{min-height:240px;max-height:420px}
+ html[data-endfield=true] body #fontMenu .font-picker-columns{grid-auto-rows:300px}
+ html[data-endfield=true] body :is(#fontMenu .font-picker-footer,#updateWhitelistMenu .wl-footer){
+   position:relative!important;inset:auto;transform:none;width:min(100%,510px);margin:36px auto 0;
+ }
+ html[data-endfield=true] body #updateWhitelistMenu .wl-footer>span{white-space:normal;max-width:100%}
+}
+@container pickerMask (width < 560px){
+ html[data-endfield=true] body #fontMenu .font-picker-head{flex-wrap:wrap}
+ html[data-endfield=true] body #fontMenu .font-picker-columns{grid-template-columns:minmax(0,1fr);grid-auto-rows:260px}
+ html[data-endfield=true] body #updateWhitelistMenu .wl-workspace{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto}
+ html[data-endfield=true] body #updateWhitelistMenu .wl-sidebar{display:flex;flex-direction:column}
+}
+@container pickerMask (width < 420px){
+ html[data-endfield=true] body :is(#fontMenu .font-picker-footer,#updateWhitelistMenu .wl-footer){
+   display:grid;grid-template-columns:minmax(0,1fr);height:auto;gap:6px;
+ }
+ html[data-endfield=true] body #fontMenu .font-action-base>:is(#fontCancel,#fontConfirm).ef-footer-action{font-size:13px}
+}
+
+/* Compact workspaces: keep the actions after the results instead of overlaying them. */
+html:is([data-short-layout=true],[data-narrow-layout=true]) :is(.model-style-dialog,.rename-dialog.dedup-dialog){
+  box-sizing:border-box;min-height:0;max-height:calc(var(--app-height) - 36px);
+  overflow:auto;overscroll-behavior:contain;padding:16px;gap:12px;
+}
+html:is([data-short-layout=true],[data-narrow-layout=true]) .rename-dialog.dedup-dialog{height:calc(var(--app-height) - 36px)}
+html:is([data-short-layout=true],[data-narrow-layout=true]) :is(.model-style-dialog,.dedup-dialog)>*{flex:none}
+html:is([data-short-layout=true],[data-narrow-layout=true]) :is(.model-style-dialog .model-style-actions,.dedup-dialog .dedup-confirm){
+ position:static;transform:none;order:5;display:flex;justify-content:center;flex-wrap:wrap;
+ max-width:100%;gap:12px;margin:10px auto 0;
+}
+html:is([data-short-layout=true],[data-narrow-layout=true]) .dedup-results{flex:1 0 150px}
+html:is([data-short-layout=true],[data-narrow-layout=true]) .model-style-main>.model-frame-grid{max-height:360px}
+html[data-narrow-layout=true] .model-style-dialog .model-style-workspace{grid-template-columns:minmax(0,1fr)}
+html[data-narrow-layout=true] .model-style-dialog .model-style-bases{max-height:300px;overflow:auto}
+html[data-narrow-layout=true] :is(.model-style-main-heading,.dedup-run,.model-info-controls){flex-wrap:wrap}
+html[data-narrow-layout=true] .dedup-dialog .dedup-selection{display:flex;justify-content:center}
+html[data-narrow-layout=true] .dedup-dialog .dedup-confirm>.btn{flex:none;width:min(220px,100%)}
+html[data-narrow-layout=true] .model-style-actions>.btn{max-width:100%}
+
+/* Reserve space for the filters instead of painting over the locked list. */
+html[data-endfield=true] body.models-workspace.model-toolbar-locked .ef-model-filters{
+ position:relative;inset:auto;flex:none;padding:6px 0;gap:6px;
+}
+html[data-short-layout=true] body.models-workspace.model-toolbar-locked #mmToolbar:not(:has(.ef-model-inline-menu.open)){max-height:35%;padding-bottom:0}
+html[data-short-layout=true] body.models-workspace.model-toolbar-locked #page-models>.card{gap:4px}
+html[data-short-layout=true] body.models-workspace.model-toolbar-locked .ef-model-inventory-label{margin:0}
+html[data-endfield=true] body.models-workspace.model-toolbar-locked .ef-model-filters:before{display:none}
+html[data-endfield=true] body.models-workspace.model-toolbar-locked #page-models{container:modelPage / size}
+@container modelPage (height < 340px){
+ html[data-endfield=true] body.models-workspace.model-toolbar-locked #page-models>.card{
+   overflow-y:auto;min-height:0;scrollbar-width:thin;
+ }
+ html[data-endfield=true] body.models-workspace.model-toolbar-locked #page-models :is(#mmMasonryViewport,#mmTableWrap){
+   flex:1 0 60cqh;min-height:110px;
+ }
+ html[data-endfield=true] body.models-workspace.model-toolbar-locked #mmToolbar:not(:has(.ef-model-inline-menu.open)){
+   max-height:45cqh;
+ }
+}
+/* A transient status must not mask the only reachable footer in a short window. */
+html[data-short-layout=true] body #toast{
+ top:6px;bottom:auto!important;width:max-content;max-width:calc((100vw - 24px) / var(--ui-zoom-factor,1));
+ padding:4px 12px;font-size:11px;max-height:25%;overflow:auto;overflow-wrap:anywhere;
+}
+
+/* Ordinary dialogs may have an inline preferred width or vh limit. */
+html[data-endfield=true] body .rename-dialog:not(.folder-picker,.dedup-dialog,.about-dlg,.m-dlg,.settings-exit-dialog){
+ box-sizing:border-box;top:50%;max-width:calc(100% - 24px);max-height:calc(var(--app-height) - 32px)!important;
+ overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;
+}
+html[data-endfield=true] body .rename-dialog:not(.folder-picker,.dedup-dialog,.about-dlg,.m-dlg,.settings-exit-dialog) .rd-actions{flex-wrap:wrap}
+html[data-endfield=true] #imageViewer{container:viewer / size}
+@container viewer (width < 940px){
+ html[data-endfield=true] #imageViewer .iv-toolbar{grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:6px}
+ html[data-endfield=true] #imageViewer .iv-identity{grid-area:1/1}
+ html[data-endfield=true] #imageViewer .iv-actions{grid-area:1/2;margin:0}
+ html[data-endfield=true] #imageViewer .iv-zoom{grid-area:2/1/3/-1;justify-self:center}
+}
+@container viewer (width < 580px) or (height < 360px){
+ html[data-endfield=true] #imageViewer .iv-toolbar{display:flex;flex-wrap:wrap;justify-content:center;min-height:0;flex:none}
+ html[data-endfield=true] #imageViewer .iv-identity{width:100%;justify-content:flex-start}
+ html[data-endfield=true] #imageViewer .iv-actions{flex-wrap:wrap;justify-content:center}
+ html[data-endfield=true] #imageViewer .iv-body{display:flex;flex-direction:column;overflow:auto;min-height:0}
+ html[data-endfield=true] #imageViewer .iv-stage{flex:0 0 max(180px,75cqh)}
+ html[data-endfield=true] #imageViewer .iv-generation{flex:none;overflow:visible}
+}
+html[data-endfield=true] .settings-exit-mask{align-items:safe center;container:exitMask / inline-size}
+
+/* When the four filters no longer fit inline, open above the footer.
+   Use the available column width, including the pinned inspector. */
+html[data-endfield=true] .ef-model-filters{container:filterBar / inline-size}
+@container filterBar (width < 900px){
+ html[data-endfield=true] body .ef-model-filter-popup[open]{position:static}
+ html[data-endfield=true] body .ef-model-filter-popup[open]>.ef-model-filter-panel{
+  position:absolute;inset:auto 0 100% 0;width:100%;max-width:100%;box-sizing:border-box;
+  padding:8px;max-height:calc(var(--app-height) * .53);overflow:auto;
+  background:var(--surface);border:1px solid var(--border);box-shadow:0 6px 20px #0003;
+ }
+ html[data-endfield=true] body .ef-model-filter-panel>.mm-row3{
+  width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
+ }
+ html[data-endfield=true] body .ef-model-filter-panel .cft-model-select{width:100%;min-width:0}
+}
+@container filterBar (width < 380px){
+ html[data-endfield=true] .ef-model-filter-panel .cft-model-select>.ef-select-trigger{
+  padding-inline:8px!important;gap:4px;font-size:11px!important;
+ }
+}
+/* Base the primary strip on its real width after zoom, sidebar and inspector. */
+html[data-endfield=true] body #mmToolbar .ef-model-tools{container:modelTools / inline-size}
+@container modelTools (width < 690px){
+ html[data-endfield=true] body #mmToolbar .ef-model-icon-strip{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+}
+@container modelTools (width < 330px){
+ html[data-endfield=true] body #mmToolbar .ef-model-icon-strip{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+}
+
+/* The available canvas is the WebView after application zoom and navigation. */
+html[data-endfield=true][data-narrow-layout=true][data-short-layout=true] body #navTabs{gap:4px}
+html[data-endfield=true][data-narrow-layout=true][data-short-layout=true] body #navTabs>.nav-tab{height:clamp(32px,calc(var(--app-height) * .088),44px);min-height:32px}
+
+/* The empty queue replaces the table; never position it over the action shelf. */
+html[data-endfield=true] body #dlQueuePanel>.ef-transfer-empty{position:static;flex:1 0 auto;gap:12px;padding:24px 12px}
+html[data-endfield=true] body #dlQueuePanel:has(>.ef-transfer-empty:not([hidden])) :is(.table-wrap,#dlQueueActions>.btn:disabled,[data-dl-selection],.ef-transfer-selection-hint,.ef-transfer-note){display:none!important}
+html[data-endfield=true] body #dlQueuePanel:has(>.ef-transfer-empty:not([hidden])) #dlQueueActions{padding:6px;min-height:0}
+html[data-endfield=true] body #dlQueuePanel:has(>.ef-transfer-empty:not([hidden])) .ef-transfer-selection-tools{justify-content:flex-end}
+html[data-endfield=true] body :is(#page-download,#page-dlmanager)>.card{container:transfer / inline-size}
+html[data-endfield=true] body #page-dlmanager.page{overflow-y:auto;min-height:0}
+html[data-endfield=true] body #page-dlmanager.page>.card{height:100%;min-height:0;overflow:visible}
+html[data-endfield=true] body #page-dlmanager :is(#dlQueuePanel,#dlHistoryPanel){min-height:min-content}
+html[data-endfield=true] body #page-dlmanager :is(#dlQueuePanel,#dlHistoryPanel)>.table-wrap{min-height:150px}
+@container transfer (width < 900px){
+ html[data-endfield=true] body :is(#page-download,#page-dlmanager) .ef-transfer-head{min-height:0;padding:10px 4px 12px}
+ html[data-endfield=true] body :is(.ef-transfer-tabs,.download-tabs){display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin:0;padding:0}
+ html[data-endfield=true] body :is(.ef-transfer-tabs,.download-tabs)>.ef-transfer-bookmark:is(.btn,.active){width:100%!important;min-width:0!important;height:52px!important;min-height:0!important;gap:6px;padding:4px 9px!important;font-size:13px;clip-path:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%)}
+ html[data-endfield=true] body .ef-transfer-bookmark>.ef-transfer-symbol{width:22px;height:22px}
+ html[data-endfield=true] body #dlQueueActions.ef-transfer-toolbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:10px 0}
+ html[data-endfield=true] body #dlQueueActions.ef-transfer-toolbar>*{grid-column:1/-1}
+ html[data-endfield=true] body #dlQueueActions.ef-transfer-toolbar>.btn{grid-column:auto;min-width:0;width:100%}
+ html[data-endfield=true] body #page-download .ef-acquisition-workspace{grid-template-columns:minmax(0,1fr);padding:14px 0;flex:1 0 auto}
+ html[data-endfield=true] body #page-download .ef-acquisition-art{display:none}
+ html[data-endfield=true] body #page-download .ef-acquisition-editor{gap:8px}
+ html[data-endfield=true] body #page-download #urlRows{min-height:0}
+ html[data-endfield=true] body #page-download .ef-transfer-footer{position:static;padding:8px 0;gap:8px}
+}
+@container transfer (width < 510px){
+ html[data-endfield=true] body .ef-transfer-bookmark :is(small,.ef-transfer-symbol),html[data-endfield=true] body .ef-transfer-code{display:none}
+ html[data-endfield=true] body .download-tabs .ef-transfer-bookmark[data-count]:after{position:static;padding:0;min-width:0;border:none}
+ html[data-endfield=true] body :is(.ef-transfer-tabs,.download-tabs)>.ef-transfer-bookmark.btn{flex-direction:column;align-items:center;justify-content:center;gap:0;font-size:11px;padding:2px!important}
+ html[data-endfield=true] body #dlQueueActions.ef-transfer-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+html[data-endfield=true][data-short-layout=true] body :is(#page-download,#page-dlmanager) .ef-transfer-head{min-height:0;padding:8px 4px 10px}
+html[data-endfield=true][data-short-layout=true] body :is(.ef-transfer-tabs,.download-tabs){margin:0}
+@container modelTools (width >= 660px){
+ html[data-endfield=true] body #mmToolbar .ef-model-icon-strip{grid-template-columns:repeat(10,minmax(0,1fr))!important}
+}
+html[data-endfield=true][data-compact-layout=true] body #mmToolbar .ef-model-icon-strip :is(.btn-group,.sp-btn,.ef-model-tool-button:not(.sp-caret)){height:54px!important;min-height:0!important;gap:3px!important;padding:2px!important;font-size:11px!important}
+html[data-endfield=true][data-compact-layout=true] body #mmToolbar .ef-model-icon-strip .ef-model-tool-button>.ic{width:19px!important;height:19px!important}
+html[data-endfield=true][data-short-layout=true] body.models-workspace.model-toolbar-locked #mmToolbar:not(:has(.ef-model-inline-menu.open)){max-height:48%}
+html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-workspace{grid-template-columns:minmax(0,1fr);gap:10px;flex:none;min-height:0}
+html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-batches{display:flex;flex-direction:row;max-height:116px;overflow:auto}
+html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-batches>header{padding:10px;min-width:100px}
+html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-batch-list{display:flex;align-items:center;overflow:auto;padding:0;min-width:0}
+html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-batch-list>*{flex:none;padding:10px}
+html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-results{min-height:380px}
+html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-progress{padding:6px 10px;margin:6px 0;gap:10px}
+html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-seal{display:none}
+html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-big strong{font-size:38px}
+html[data-endfield=true][data-compact-layout=true] body #page-reverse #rpPhaseTabs>button{min-height:44px;height:auto;padding-block:6px}
+html[data-endfield=true][data-compact-layout=true] body #page-reverse .rp-queue{min-height:260px}
+html[data-endfield=true][data-compact-layout=true] body #page-workflow .wf-workspace:not(.has-result) #wfDrop{min-height:clamp(170px,calc(var(--app-height) * .52),460px)}
+@container settingsPage (width >= 630px) and (height < 560px){
+ html[data-endfield=true] body #settingsForm .setting-row{grid-template-columns:minmax(0,1fr) minmax(230px,42%);padding:12px}
+ html[data-endfield=true] body #settingsForm .settings-nav{grid-template-columns:repeat(10,minmax(0,1fr))}
+}
+
+
+/* Keep the full terrain, but centre the entire working set on panoramic displays. */
+html[data-endfield=true][data-wide-layout=true]{
+ --canvas-gutter:max(0px,calc((100vw / var(--ui-zoom-factor,1) - clamp(1700px,var(--app-height) * 1.65,2100px)) / 2));
+}
+html[data-endfield=true][data-wide-layout=true] body .nav-wrap{left:var(--canvas-gutter)}
+html[data-endfield=true][data-wide-layout=true] body .content{
+ margin-left:calc(var(--canvas-gutter) + var(--sidebar-width));
+ width:calc(100% - 2 * var(--canvas-gutter) - var(--sidebar-width) - var(--dock-space,0px));
+}
+html[data-endfield=true][data-wide-layout=true] body.models-workspace{--dock-space:var(--inspector-width)}
+html[data-endfield=true][data-wide-layout=true] body.models-workspace:not(.large-model-open) #detailMask{right:var(--canvas-gutter)}
+html[data-endfield=true][data-wide-layout=true] body.models-workspace:not(.model-toolbar-locked) .ef-model-filters{
+ left:calc(var(--canvas-gutter) + var(--sidebar-width) + 24px);
+ right:calc(var(--canvas-gutter) + var(--inspector-width) + 20px);
+}
+
+/* Narrow layouts use selection only, not a floating inspector. */
+html[data-endfield=true][data-hide-inspector=true] body.models-workspace{--inspector-width:0px}
+html[data-endfield=true][data-hide-inspector=true] body.models-workspace:not(.large-model-open) #detailMask{display:none!important}
+html[data-endfield=true][data-hide-inspector=true] body.models-workspace:not(.model-toolbar-locked) .ef-model-filters{right:16px;left:calc(var(--sidebar-width) + 16px)}
+html[data-endfield=true] body #page-download>.card{min-height:calc(var(--app-height) - 40px)}
+html[data-endfield=true] body #urlRows .url-row>.ef-url-order{grid-area:1/1}
+html[data-endfield=true] body #urlRows .url-row>input{grid-area:1/2;min-width:0;width:100%}
+html[data-endfield=true] body #urlRows .url-row>.icon-btn:first-of-type{grid-area:1/3}
+html[data-endfield=true] body #urlRows .url-row>.icon-btn:last-of-type{grid-area:1/4}
+html[data-endfield=true][data-portrait-layout=true] body #page-download .ef-acquisition-workspace{display:flex;flex-direction:column;flex:none;padding:16px 0}
+html[data-endfield=true][data-portrait-layout=true] body #page-download .ef-acquisition-art{display:none}
+html[data-endfield=true][data-portrait-layout=true] body #page-download .ef-transfer-footer{position:static;border-top:1px solid var(--border);padding-top:16px}
+html[data-endfield=true][data-portrait-layout=true] body #page-reverse .rp-split{grid-template-columns:minmax(0,1fr);height:auto}
+html[data-endfield=true][data-portrait-layout=true] body #page-reverse .rp-queue{height:clamp(280px,calc(var(--app-height) * .38),620px)}
+html[data-endfield=true][data-portrait-layout=true] body #page-workflow .title-row .hint{flex-basis:100%;order:3;white-space:normal}
+html[data-endfield=true][data-portrait-layout=true] body #page-workflow .wf-workspace:not(.has-result) #wfDrop{min-height:clamp(210px,calc(var(--app-height) * .38),560px)}
+html[data-endfield=true][data-short-layout=true] body #dlQueuePanel>.ef-transfer-empty{padding:12px;gap:8px}
+@container modelPage (height < 340px){
+ html[data-endfield=true][data-short-layout=true] body.models-workspace.model-toolbar-locked #mmToolbar:not(:has(.ef-model-inline-menu.open)){max-height:none;flex:none}
+}
+@container settingsPage (width < 420px){
+ html[data-endfield=true] body #page-settings #openLogs{max-width:100%}
+ html[data-endfield=true] body #settingsForm .settings-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container transfer (width < 380px){
+ html[data-endfield=true] body #dlQueuePanel>.ef-transfer-empty>.ef-transfer-symbol{display:none}
+ html[data-endfield=true] body #dlQueuePanel>.ef-transfer-empty h3{font-size:15px}
+ html[data-endfield=true] body #page-download #dlTargetRow{padding:6px;gap:6px}
+ html[data-endfield=true] body #page-download .ef-transfer-footer>*{max-width:100%}
+}
+
+
+
+html[data-endfield=true][data-portrait-layout=true] body #page-reverse>.ef-reverse-workspace{overflow-y:auto}
+html[data-endfield=true][data-portrait-layout=true] body #page-reverse .rp-split{flex:none;grid-template-rows:auto auto}
+html[data-endfield=true][data-portrait-layout=true] body #rpInspector{min-height:480px}
+@container modelTools (260px <= width < 330px){
+ html[data-endfield=true] body #mmToolbar .ef-model-icon-strip{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+}
+@container settingsPage (420px <= width < 720px) and (height >= 560px){
+ html[data-endfield=true] body #settingsForm .settings-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible}
+ html[data-endfield=true] body #settingsForm .settings-tab{min-width:0;min-height:48px;padding:6px 2px}
+}
+@container settingsPage (width < 420px){
+ html[data-endfield=true] body #settingsForm .appearance-preview{flex-wrap:wrap;gap:8px}
+ html[data-endfield=true] body #settingsForm #resetAppearance{flex:none;max-width:100%}
+}
+
+
+html[data-endfield=true] body #page-dlmanager.page{height:100%;padding-bottom:0}
+html[data-endfield=true] body #dlQueueUtilities.ef-transfer-footer{min-height:0;padding:8px}
+@container transfer (width < 440px){
+ html[data-endfield=true] body #dlHistoryPanel .history-pagination{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:5px;padding-inline:0}
+ html[data-endfield=true] body #dlHistoryPanel .history-pagination>.btn{min-width:0;width:100%}
+ html[data-endfield=true] body #dlHistoryPanel .history-pagination .ef-action-caption{padding-inline:0 18px}
+ html[data-endfield=true] body #historyPage{white-space:nowrap}
+ html[data-endfield=true] body #dlTable .c-dest .ef-action-caption{padding-inline:0 20px}
+}
+
+
+/* Keep action labels centred with equal space for the stem and icon. */
+html[data-endfield=true] body #page-updates :is(.ef-update-tools,.ef-update-selection){
+ display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+}
+html[data-endfield=true] body #page-updates .ef-update-tools{padding:8px 0 12px}
+html[data-endfield=true] body #page-updates :is(.ef-update-tools,.ef-update-selection)>button.btn{
+ flex:0 0 auto;width:fit-content!important;min-width:0!important;max-width:100%;height:auto;min-height:34px;
+ padding:5px 2px!important;grid-template-columns:26px minmax(0,auto) 26px!important;gap:2px;text-align:center;justify-items:center;align-items:center;
+}
+html[data-endfield=true] body #page-updates :is(.ef-update-tools,.ef-update-selection)>button.btn>.ef-action-caption{
+ padding-inline:0!important;white-space:normal;line-height:1.35;text-align:center;overflow-wrap:anywhere;
+}
+html[data-endfield=true] body #page-updates :is(.ef-update-tools,.ef-update-selection)>button.btn>.ef-action-stem{width:13px}
+
+/* Size against the usable model pane, independent of zoom, sidebar and dock. */
+html[data-endfield=true] body #mmMasonryViewport{container:masonryPane / inline-size}
+@container masonryPane (width < 800px){
+ html[data-endfield=true] body #mmMasonry[data-model-view=masonry]{
+  --tile:min(var(--model-card-width,220px),calc((100% - 8px) / 2),clamp(116px,23cqw,182px));
+  grid-template-columns:repeat(auto-fill,minmax(var(--tile),1fr));column-gap:8px;padding-inline:4px;
+ }
+}
+html[data-endfield=true] body #mmTableWrap{container:modelList / inline-size}
+html[data-endfield=true] body #mmTableWrap #mmTable tr{
+ grid-template-columns:minmax(0,1fr);grid-auto-flow:column;grid-auto-columns:clamp(84px,16cqw,185px);
+ gap:8px;padding-inline:9px;
+}
+html[data-endfield=true] body #mmTableWrap #mmTable tr :is(th,td):is([data-col=base],[data-col=ver],[data-col=size]){
+ display:none!important;
+}
+@container modelList (width >= 295px){
+ html[data-endfield=true] body #mmTableWrap #mmTable tr :is(th,td)[data-col=size]:not([style*="display: none"]){display:flex!important;justify-content:center;align-items:center}
+}
+@container modelList (width >= 420px){
+ html[data-endfield=true] body #mmTableWrap #mmTable tr :is(th,td)[data-col=base]:not([style*="display: none"]){display:flex!important;justify-content:center;align-items:center}
+}
+@container modelList (width >= 570px){
+ html[data-endfield=true] body #mmTableWrap #mmTable tr :is(th,td)[data-col=ver]:not([style*="display: none"]){display:flex!important;justify-content:center;align-items:center}
+}
+@container modelList (width < 720px){
+ html[data-endfield=true] body #mmTableWrap #mmTable tr td:not([data-col=name]){font-size:12px;line-height:1.35}
+}
+@container modelPage (width < 600px) and (height >= 340px){
+ html[data-endfield=true] body.models-workspace.model-toolbar-locked #mmToolbar:not(:has(.ef-model-inline-menu.open)){max-height:42cqh;padding-bottom:0}
+ html[data-endfield=true] body.models-workspace.model-toolbar-locked .ef-model-inventory-label{margin-block:4px}
+ html[data-endfield=true] body.models-workspace.model-toolbar-locked #mmTableWrap{margin-bottom:0}
+}
+html[data-endfield=true] #mmTable .ml-summary span+span:before{content:" · "}
+@container modelList (width >= 295px){#mmTable .summary-size{display:none}}
+@container modelList (width >= 420px){#mmTable .summary-base{display:none}}
+@container modelList (width >= 570px){#mmTable .summary-ver{display:none}}
+@container modelPage (width < 600px){
+ html[data-endfield=true] body #mmToolbar .title-row{gap:4px;margin-bottom:6px}
+ html[data-endfield=true] body #mmToolbar .title-row .page-title{font-size:18px!important;min-width:0}
+ html[data-endfield=true] body #mmToolbar .title-row :is(#mmToolbarLock,#mmCardStyles){font-size:10px;min-width:0;padding-inline:4px!important;gap:3px}
+ html[data-endfield=true] body #mmToolbar .ef-model-secondary .btn{font-size:10px;padding:4px;gap:3px}
+}

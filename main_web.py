@@ -662,7 +662,7 @@ def main():
         js_api=api,
         width=1280,
         height=820,
-        min_size=(980, 640),
+        min_size=(460, 480),
         background_color="#1c1c1e",
         easy_drag=False,  # 只允许显式拖动区；全窗 easy_drag 会抢走 select/字体菜单的鼠标。
         frameless=bool(initial_appearance["integrated"]) and initial_appearance["mode"] not in ("system","external"),

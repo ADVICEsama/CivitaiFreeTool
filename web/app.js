@@ -87,6 +87,21 @@ function short(s, n = 40) {
 // 注意：root zoom 不改变 vh/vw（布局视口恒定），.content 高度需反向补偿，
 // 否则缩放后高度不足（下半空白）或溢出（放大裁切）
 let zoomTimer = null;
+function syncLayoutBreakpoints(z) {
+  const data = document.documentElement.dataset;
+  const width = innerWidth / z, height = innerHeight / z;
+  const portrait = height > width;
+  const narrow = width < 960 || (portrait && width < 1280) || (height < 590 && width < 1140);
+  data.portraitLayout = String(portrait);
+  data.wideLayout = String(width >= 1800 && width / height >= 2);
+  data.compactLayout = String(width < 1080 || narrow);
+  data.narrowLayout = String(narrow);
+  const hideInspector = narrow || innerWidth <= 900;
+  if (hideInspector && data.hideInspector !== "true" &&
+      document.body?.matches(".models-workspace.model-detail-open:not(.large-model-open)")) closeDetail();
+  data.hideInspector = String(hideInspector);
+  data.shortLayout = String(height < 590);
+}
 function applyZoom(v) {
   v = Math.max(60, Math.min(200, Math.round(v)));
   const z = v / 100;
@@ -100,8 +115,7 @@ function applyZoom(v) {
   }
   document.documentElement.style.setProperty("--ui-zoom-factor", String(z));
   document.documentElement.style.setProperty("--app-height", "calc(100vh / " + z + ")");
-  document.documentElement.dataset.compactLayout = window.innerWidth / z < 1080 ? "true" : "false";
-  document.documentElement.dataset.narrowLayout = window.innerWidth / z < 760 ? "true" : "false";
+  syncLayoutBreakpoints(z);
   if (state && state.cfg) state.cfg.ui_zoom = v;
   window.dispatchEvent(new Event("cft:zoom"));
 }
@@ -278,7 +292,13 @@ const state = {
 };
 
 // ---------- 页面切换 ----------
+// Keep sorting and pinned-only membership stable until the next navigation/filter.
+let mmFavoriteSnapshot = null;
+function mmFavoriteForOrder(path) {
+  return mmFavoriteSnapshot ? mmFavoriteSnapshot.has(normalizedModelPath(path)) : isModelFavorite(path);
+}
 function switchPage(name) {
+  const returningToModels = name === "models" && !$("#page-models.active");
   if (name !== "settings" && typeof settingsHaveChanges === "function" && settingsHaveChanges()) {requestSettingsLeave(()=>switchPage(name));return;}
   if(typeof refreshApiKeyGates === "function")refreshApiKeyGates();
   if (name !== "models") fmClose();
@@ -287,6 +307,10 @@ function switchPage(name) {
   $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   if (typeof syncModelInspector === "function") syncModelInspector(name === "models");
   if (typeof applyTextAndWindowAppearance === "function") applyTextAndWindowAppearance();
+  if (returningToModels && mmFavoriteSnapshot) {
+    mmFavoriteSnapshot = null;
+    applyMmFilter();
+  }
   if (name === "models") mmScanIfNeeded();
   if (name === "download") refreshDlTarget();
   if (name === "updates") renderUpdatesPage();
@@ -1399,7 +1423,7 @@ function renderMm() {
     });
     if (state.mmSort.rev) rows.reverse();
   }
-  rows.sort((a,b)=>Number(isModelFavorite(b.path))-Number(isModelFavorite(a.path)));
+  rows.sort((a,b)=>Number(mmFavoriteForOrder(b.path))-Number(mmFavoriteForOrder(a.path)));
   applyModelToolbarLock();
   state.display = rows.slice();  // 同步排序后的显示顺序（shift 区间 / data-idx 依赖）
   rows = window.CFTModelManagement?.pageRows(rows) || rows;
@@ -1429,7 +1453,7 @@ function renderMm() {
           '<div class="ml-1" data-tip="' + esc((r.civitai_name || r.name) + "\n" + String(r.name || "")) + '">' + (isModelFavorite(r.path)?window.CFTModelCards.favoriteIcon():"")+esc(r.civitai_name || r.name) + "</div>" +
           ((r.civitai_name && r.name && String(r.civitai_name) !== String(r.name)) ? '<div class="ml-2" data-tip="本地文件名">' + esc(r.name) + "</div>" : "") +
           ((r.author || (r.info && r.info.creator)) ? '<div class="ml-3">作者 ' + esc(r.author || (r.info && r.info.creator)) + "</div>" : "") +
-        '<div class="ml-summary">'+esc([r.type_filter||r.type,r.base,r.ver,fmtSize(r.size)].filter(Boolean).join(" · "))+'</div></div></div></td>' +
+        '<div class="ml-summary">'+Object.entries({type:r.type_filter||r.type,base:r.base,ver:r.ver,size:fmtSize(r.size)}).filter(([,value])=>value).map(([key,value])=>'<span class="summary-'+key+'">'+esc(value)+'</span>').join("")+'</div></div></div></td>' +
       "<td class='c-name' data-col='cname' data-tip='' >" + esc(r.civitai_name || "-") + "</td>" +
       "<td data-col='type'>" + esc(r.type || "-") + "</td><td data-col='base'>" + esc(r.base || "-") + "</td>" +
       "<td class='c-ver' data-col='ver'>" + esc(r.ver || "-") + "</td>" +
@@ -2027,7 +2051,15 @@ $("#mmViewToggle").addEventListener("click", () => {
 // Keep the card stationary during a double-click; selection feedback stays immediate.
 let mmDetailClickTimer=null;
 function mmCancelDetailPreview(){clearTimeout(mmDetailClickTimer);mmDetailClickTimer=null;}
-function mmQueueDetailPreview(path){mmCancelDetailPreview();mmDetailClickTimer=setTimeout(()=>{mmDetailClickTimer=null;if($('#page-models.active')&&!document.body.classList.contains('large-model-open'))showModelDetail(path);},300);}
+function mmQueueDetailPreview(path){
+  mmCancelDetailPreview();
+  if (document.documentElement.dataset.hideInspector === "true") return;
+  mmDetailClickTimer=setTimeout(()=>{
+    mmDetailClickTimer=null;
+    if ($('#page-models.active') && !document.body.classList.contains('large-model-open') &&
+        document.documentElement.dataset.hideInspector !== "true") showModelDetail(path,"",{preview:true});
+  },300);
+}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')mmCancelDetailPreview();});
 // 瀑布流：单击卡片打开详情；勾选走卡片角标按钮
 $("#mmMasonry").addEventListener("click", (e) => {
@@ -2119,6 +2151,7 @@ function applyMmFilter() {
     !!(state.cfg || {}).model_pagination, Number((state.cfg || {}).model_page_size || 0),
   ].join("\u0001");
   if (signature !== mmFilterSignature) {
+    mmFavoriteSnapshot = null;
     mmFilterSignature = signature;
     ++mmFilterRevision;
     mmViewCache.clear();
@@ -2126,7 +2159,7 @@ function applyMmFilter() {
   const kw = $("#mmFilter").value.trim().toLowerCase();
   window.CFTModelManagement?.filterChanged();
   let rows = state.models;
-  if (state.mmPinnedOnly) rows = rows.filter(r=>isModelFavorite(r.path));
+  if (state.mmPinnedOnly) rows = rows.filter(r=>mmFavoriteForOrder(r.path));
   if (kw) {
     rows = rows.filter((r) =>
       (r.name || "").toLowerCase().includes(kw) ||
@@ -2544,7 +2577,7 @@ function _updSyncSel() {
   const el = $("#updSelInfo");
   if (el) el.innerHTML = "已选 <b>" + n + "</b> 个";
   const b = $("#updDlSel");
-  if (b) { b.textContent = n ? "批量更新（" + n + "）" : "批量更新"; b.disabled = !n||!!_updHistorical(); }
+  if (b) { (b.querySelector(".ef-action-caption") || b).textContent = n ? "批量更新（" + n + "）" : "批量更新"; b.disabled = !n||!!_updHistorical(); }
   const allCk = $("#updAll");
   if (allCk) {
     allCk.disabled=!!_updHistorical();
@@ -3382,7 +3415,9 @@ async function showModelDetail(path, historyId = "", options = {}) {
   try { d = typeof json==='object' && json!==null?json:JSON.parse(json || "{}"); } catch (e) { d = {}; }
   if (generation !== detailGeneration || document.querySelector(".page.active")?.id!==originPage) return;
   if (!d.ok) { setStatus(d.msg||"详情获取失败：元数据格式异常或文件不可读取"); return; }
-  const fullRequested=options.full ?? (originPage!=="page-models"||document.body.classList.contains("large-model-open"));
+  const noInspector = document.documentElement.dataset.hideInspector === "true";
+  if (options.preview && noInspector) return;
+  const fullRequested=noInspector || (options.full ?? (originPage!=="page-models"||document.body.classList.contains("large-model-open")));
   document.body.classList.toggle("large-model-open",fullRequested);
   detailRow = d;
   detailRow.history_id = historyId;
@@ -4057,6 +4092,14 @@ if (_logoEl) _logoEl.addEventListener("click", showAbout);
   tip.className = "tip-float";
   tip.style.display = "none";
   document.body.appendChild(tip);
+  // The trigger can scroll away while the pointer stays still.
+  const dismissTip = () => {
+    clearTimeout(tip._h);
+    tip.style.display = "none";
+  };
+  document.addEventListener("pointerdown", dismissTip, true);
+  document.addEventListener("scroll", dismissTip, true);
+  document.addEventListener("keydown", dismissTip, true);
   document.addEventListener("mousemove", (e) => {
     const imageHost=e.target?.closest?.('img,.ms-img-wrap,.upd-info,.dt-cover,.dt-gallery,.iv-filmstrip');
     const imageCell=e.target?.closest?.('td');
@@ -4674,13 +4717,10 @@ const SETTING_FIELDS = [
   ["界面", "model_page_size", "翻页模式每页模型数", "range", [12,240,12]],
   ["界面", "custom_accent_enabled", "自定义强调色（所有主题）", "bool"],
   ["界面", "custom_accent", "自定义强调色", "color"],
-  ["界面", "ui_density", "列表信息密度", "select", [["compact", "紧凑"], ["standard", "标准"], ["comfortable", "宽松"]]],
-  ["界面", "ui_corners", "控件圆角", "select", [["theme", "跟随主题"], ["square", "直角"], ["soft", "轻圆角"], ["rounded", "柔和圆角"]]],
   ["界面", "rename_menu_default", "改名默认动作", "select", [["custom", "自定义改名"], ["rename_c", "文件名改成C站名"], ["localize", "文件名翻中文"]]],
   ["界面", "confirm_buttons_flip", "确认弹窗按钮翻转", "bool"],
   ["界面", "default_page", "启动默认页", "select", [["models", "模型管理"], ["download", "批量下载"], ["dlmanager", "下载管理"], ["reverse", "反向解析"], ["workflow", "工作流分析"], ["settings", "设置"]]],
   ["界面", "default_view", "模型默认视图", "select", [["waterfall", "瀑布流"], ["grid", "方格 · 仓库"], ["list", "列表"]]],
-  ["界面", "zebra_rows", "模型列表斑马纹", "bool"],
   ["界面", "ambient_bg", "顶部氛围动态背景", "bool"],
   ["界面", "ui_mode", "启动界面", "select", [["window", "软件窗口（默认；失败可浏览器兜底）"], ["browser", "浏览器启动（以后不尝试软件窗口）"]]],
   ["界面", "window_wait_seconds", "窗口模式等待秒数", "number"],
@@ -4750,10 +4790,10 @@ function applyCustomUi() {
   root.dataset.masonryOverlay=cfg.masonry_overlay_size==="full"?"full":"partial";
   window.dispatchEvent(new Event("cft:name-scroll-options"));
   root.dataset.showPaths = cfg.show_file_paths === false ? "false" : "true";
-  root.dataset.density = ["compact", "comfortable"].includes(cfg.ui_density) ? cfg.ui_density : "standard";
-  root.dataset.corners = ["square", "soft", "rounded"].includes(cfg.ui_corners) ? cfg.ui_corners : "theme";
+  root.dataset.density = "standard";
+  root.dataset.corners = "theme";
   root.dataset.sidebar = cfg.sidebar_collapsed ? "collapsed" : "expanded";
-  root.dataset.zebra = cfg.zebra_rows !== false ? "true" : "false";
+  root.dataset.zebra = "true";
   if (typeof applyPointerEffects === "function") applyPointerEffects(cfg);
   const sidebarButton = $("#toggleSidebar");
   if (sidebarButton) sidebarButton.setAttribute("aria-expanded", String(!cfg.sidebar_collapsed));
@@ -4781,8 +4821,6 @@ const SETTING_TIPS = {
   "show_file_paths": "显示/隐藏下载文件、分类文件夹、反向解析和更新列表名称下的路径；不影响搜索、保存位置列、底部选中目标、详情及右键复制路径",
   "custom_accent_enabled": "启用后覆盖当前主题的强调色，按钮/选中项/进度条跟随颜色；关闭恢复当前主题默认配色",
   "custom_accent": "点击色块自由选色，实时预览。黑白文字自动适配；需先开启自定义强调色",
-  "ui_density": "调整下载、模型、更新等列表以及分类窗口的行间距，紧凑模式显示更多内容",
-  "ui_corners": "统一面板、弹窗、输入框和按钮的圆角；跟随主题可恢复原样式",
   "api_key": "Civitai 账号免费生成的 API Key，用于查询模型信息、下载与反向解析。在 civitai.red/user/account 登录后点「New API Key」生成",
   "download_dir": "模型下载后存放的位置，可填任意文件夹（如 D:\\models）",
   "models_dirs": "本地模型管理目录：软件从这里扫描模型并显示封面/触发词。WebUI 与 ComfyUI 分开存放时每行填一个（如 D:\\sd-webui-forge-neo\\webui\\models 和 D:\\ComfyUI\\models），扫描会合并显示",
@@ -4812,7 +4850,6 @@ const SETTING_TIPS = {
   "default_page": "启动软件后默认打开的页面",
   "default_view": "模型管理默认展示方式：瀑布流（自适应高低）、方格（紧凑仓库）或列表",
   "model_glow_opacity": "模型底部内光的不透明度：0% 完全透明，100% 最浓；不影响选中卡片的金色外光",
-  "zebra_rows": "模型列表行间斑马纹，便于横向对齐查看",
   "ambient_bg": "顶部氛围动态背景（渐变光晕）",
   "ui_mode": "界面显示方式：窗口 = 原生窗口（默认）；浏览器 = 软件在后台跑、界面用系统浏览器打开 —— 界面卡死/崩溃不会拖死下载任务，刷新页面即可恢复（推荐受「启动卡死」困扰时使用）。改完重启软件生效",
   "close_action": "点窗口右上角 X 的行为：退出软件（默认）/ 最小化到任务栏（软件继续在后台跑，点任务栏图标可还原）。想彻底退出可改用托盘菜单或任务管理器",
@@ -4924,7 +4961,7 @@ $("#btnSaveSettings").addEventListener("click",()=>saveSettings().catch(()=>setS
 // 设置里「下载目标文件夹」的选择/清除（点击即时保存，不依赖底部「保存设置」）
 $("#settingsForm").addEventListener("click", async (e) => {
   if (e.target.closest("#resetAppearance")) {
-    const defaults = { custom_accent_enabled: false, custom_accent: "#60A5FA", ui_density: "standard", ui_corners: "theme", ui_font: "", ui_font_stack: [], ui_font_scripts: {}, ui_text_size: "standard", window_appearance: "theme", masonry_card_width:220, model_list_size:3 };
+    const defaults = { custom_accent_enabled: false, custom_accent: "#60A5FA", ui_font: "", ui_font_stack: [], ui_font_scripts: {}, ui_text_size: "standard", window_appearance: "theme", masonry_card_width:220, model_list_size:3 };
     Object.assign(state.cfg, defaults);
     setModelListSize(3,false);
     for (const [key, value] of Object.entries(defaults)) {
@@ -4992,7 +5029,7 @@ $("#settingsForm").addEventListener("change", (e) => {
     state.cfg.theme = val;
     document.documentElement.dataset.theme = normalizeEndfieldTheme(val, state.cfg);
     applyUiAppearance();   // 主题切换：同步终末地亮暗与现有代理按钮。
-  } else if (["show_file_paths", "custom_accent_enabled", "custom_accent", "ui_density", "ui_corners", "ambient_bg"].includes(key)) {
+  } else if (["show_file_paths", "custom_accent_enabled", "custom_accent", "ambient_bg"].includes(key)) {
     if (state.cfg) state.cfg[key] = val;
     applyUiAppearance();
     api.call("save_config", { [key]: val }).then((ok) => {
@@ -5001,7 +5038,7 @@ $("#settingsForm").addEventListener("change", (e) => {
   } else if (key === "model_glow_opacity") {
     state.cfg[key]=Math.max(0,Math.min(100,Number(val)||0));applyUiAppearance();
     api.call("save_config",{[key]:state.cfg[key]}).catch(()=>setStatus("设置保存失败"));
-  } else if (["show_fps", "effects_fps_limit", "cache_original_images", "gallery_cache_mb", "zebra_rows", "masonry_info_mode", "model_list_hover", "masonry_overlay_size", "name_scroll_speed", "name_scroll_start_pause", "name_scroll_end_pause", "pointer_effects", "pointer_effect_quality", "cache_detail_images", "ui_font", "ui_text_size", "window_appearance", "integrated_titlebar", "folder_picker_show_paths"].includes(key)) {
+  } else if (["show_fps", "effects_fps_limit", "cache_original_images", "gallery_cache_mb", "masonry_info_mode", "model_list_hover", "masonry_overlay_size", "name_scroll_speed", "name_scroll_start_pause", "name_scroll_end_pause", "pointer_effects", "pointer_effect_quality", "cache_detail_images", "ui_font", "ui_text_size", "window_appearance", "integrated_titlebar", "folder_picker_show_paths"].includes(key)) {
     state.cfg[key] = val;
     if(key==="cache_original_images" && val===false && typeof clearViewerImageCache==="function")clearViewerImageCache();
     applyUiAppearance();
@@ -5334,6 +5371,18 @@ function fillMmBaseOptions() {
   bf.value = cur;
 }
 
+// A pinned toolbar scrolls independently. Reveal the expanded row, not the model list.
+function revealMmSubmenu() {
+  const menu = document.querySelector("#mmToolbar .ef-model-inline-menu.open");
+  if (!menu || !menu.getClientRects().length) return;
+  menu.scrollIntoView({block:"nearest",inline:"nearest",behavior:"instant"});
+}
+window.addEventListener("resize", () => {
+  syncLayoutBreakpoints(Number(document.documentElement.style.zoom) || 1);
+  revealMmSubmenu();
+});
+window.addEventListener("cft:zoom", revealMmSubmenu);
+
 function _closeMmMenus(force=false) {
   document.querySelectorAll(".btn-group.open").forEach((g) => {
     if(!force&&g._menu?.classList.contains("ef-model-inline-menu"))return;
@@ -5356,7 +5405,12 @@ function _mmOpenMenu(grp, menu, btn) {
       if(!item.dataset.iconRow||!item.querySelector(':scope>.ef-model-subcaption')){const label=item.textContent.trim();const icon=item.dataset.icon||({custom:'pencil',rename_c:'tag',localize:'globe'})[item.dataset.ract]||({logs:'file'})[item.dataset.act]||({mmSelAll:'check',mmSelNone:'x',mmSelInv:'refresh'})[item.id]||(item.dataset.goto?'settings':item.dataset.proxy?.includes('Covers')?'image':'settings');item.replaceChildren();item.insertAdjacentHTML('afterbegin',_icon(icon));const caption=document.createElement('span');caption.className='ef-model-subcaption';caption.textContent=label;if(item.dataset.i18n){caption.dataset.i18n=item.dataset.i18n;delete item.dataset.i18n;}item.append(caption);item.dataset.iconRow='true';item.classList.add('ef-model-subtool','ef-model-tool-button');item.classList.remove('ef-pill-action','ef-footer-action');if(item.tagName!=='BUTTON'){item.tabIndex=0;item.setAttribute('role','menuitem');item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();item.click();}});}}
       const source=item.dataset.proxy?document.getElementById(item.dataset.proxy):null;item.setAttribute('aria-disabled',String(!!source?.disabled));
     }
-    menu.classList.add('open');grp.classList.add('open');grp._menu=menu;grp._trigger=btn;menu._owner=grp;btn.setAttribute('aria-expanded','true');return;
+    menu.classList.add('open');grp.classList.add('open');grp._menu=menu;grp._trigger=btn;menu._owner=grp;btn.setAttribute('aria-expanded','true');
+    revealMmSubmenu();
+    Promise.allSettled(menu.getAnimations().map(a=>a.finished)).then(()=>{
+      if(menu.classList.contains("open")) revealMmSubmenu();
+    });
+    return;
   }
 
   if (menu.parentElement !== document.body) document.body.appendChild(menu);

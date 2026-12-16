@@ -10,7 +10,7 @@ release=importlib.util.module_from_spec(spec);spec.loader.exec_module(release)
 
 class ReleaseTests(unittest.TestCase):
     def fixture(self,d):
-        folder=Path(d);names=['CivitaiFreeToolWeb-2.6.0.exe','CivitaiFreeTool-Windows-v2.6.0.zip','CivitaiFreeTool-ChromeExtension-v2.6.0.zip','CivitaiFreeTool-FirefoxExtension-v2.6.0.zip','CivitaiFreeTool-Source-v2.6.0.zip','SHA256SUMS.txt']
+        folder=Path(d);names=['CivitaiFreeTool-2.6.0-Standalone.exe','CivitaiFreeTool-2.6.0-Setup.exe','CivitaiFreeTool-2.6.0-Portable.zip','CivitaiFreeTool-ChromeExtension-v2.6.0.zip','CivitaiFreeTool-FirefoxExtension-v2.6.0.zip','CivitaiFreeTool-Source-v2.6.0.zip','SHA256SUMS.txt']
         assets=[]
         for name in names:
             data=('fixture '+name).encode();(folder/name).write_bytes(data);assets.append({'name':name,'size':len(data),'sha256':hashlib.sha256(data).hexdigest()})
@@ -42,10 +42,10 @@ class ReleaseTests(unittest.TestCase):
                         name=parse_qs(urlsplit(url).query)['name'][0];asset=next(a for a in m['assets'] if a['name']==name);uploaded.append(name)
                         data={'size':len(req.data),'digest':'sha256:'+hashlib.sha256(req.data).hexdigest(),'browser_download_url':'https://example.invalid/'+name}
                     else:
-                        assert method=='PATCH' and len(uploaded)==6;published.append(True);data={'html_url':'https://github.com/ADVICEsama/CivitaiFreeTool/releases/tag/v2.6.0','draft':False}
+                        assert method=='PATCH' and len(uploaded)==7;published.append(True);data={'html_url':'https://github.com/ADVICEsama/CivitaiFreeTool/releases/tag/v2.6.0','draft':False}
                     return io.BytesIO(json.dumps(data).encode())
             with patch.object(sys,'argv',argv),patch.object(release,'git',side_effect=['a'*40,'a'*40+'\trefs/heads/main']),patch.object(release,'authentication',return_value='fixture-not-real'),patch.object(release.urllib.request,'build_opener',return_value=Opener()):release.main()
-            self.assertEqual(len(uploaded),6);self.assertEqual(published,[True]);self.assertFalse(json.loads((folder/'github-release-receipt.json').read_text())['draft'])
+            self.assertEqual(len(uploaded),7);self.assertEqual(published,[True]);self.assertFalse(json.loads((folder/'github-release-receipt.json').read_text())['draft'])
     def test_credentials_removed_on_external_redirect(self):
         req=release.urllib.request.Request('https://api.github.com/asset',headers={'Authorization':'Bearer fixture-not-real'})
         redirect=release.SafeRedirect().redirect_request(req,None,302,'fixture',{},'https://objects.githubusercontent.com/asset')

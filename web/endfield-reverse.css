@@ -1,5 +1,5 @@
 /* Mission-board composition on the existing shared terrain. No opaque page frame. */
-html[data-endfield=true] #page-reverse{--rp-error:#d45b55;height:100%;min-height:0;overflow:hidden}
+html[data-endfield=true] #page-reverse{container:reversePage / size;--rp-error:#d45b55;height:100%;min-height:0;overflow:hidden}
 html[data-endfield=true] body #page-reverse>.ef-reverse-workspace{height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;gap:14px;padding:6px 8px 8px;background:transparent;border:0;box-shadow:none;overflow:hidden}
 html[data-endfield=true] #page-reverse .title-row{display:flex;gap:12px;align-items:center;margin:0;padding:0;flex:none}
 .rp-kicker{width:100%;font-size:10px;letter-spacing:.12em;color:var(--text-dim)}
@@ -103,7 +103,7 @@ html[data-endfield=true] #rpTable .rp-empty td{display:block;padding:0!important
 .rp-dossier-actions>div{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;min-width:0}
 html[data-endfield=true] #rpInspector .rp-dossier-actions .btn{min-width:110px;min-height:36px;font-size:12px}
 @media(max-width:1100px){.rp-split{grid-template-columns:minmax(220px,36%) minmax(0,1fr);gap:18px}html[data-endfield=true] #page-reverse .rp-grp-label{display:none}html[data-endfield=true] #page-reverse .title-row>.hint{display:none}.rp-dossier-hero{gap:14px;grid-template-columns:minmax(0,1fr) minmax(100px,35%)}.rp-dossier-facts>div{grid-template-columns:64px minmax(0,1fr);font-size:12px}.rp-dossier-heading>h2{font-size:23px}html[data-endfield=true] #rpTable .rp-fname{font-size:13px}html[data-endfield=true] body #rpTable tbody tr{padding-left:55px}.rp-list-mission{left:4px;width:44px;height:44px}#rpPhaseTabs>button{padding:8px;column-gap:4px}#rpPhaseTabs b{font-size:12px}}
-@media(max-width:760px){html[data-endfield=true] #page-reverse{overflow:auto}html[data-endfield=true] body #page-reverse>.ef-reverse-workspace{height:auto;min-height:100%;overflow:visible;gap:12px;padding:4px}.rp-split{grid-template-columns:minmax(0,1fr);gap:22px;flex:none}.rp-queue{height:350px}#rpInspector{min-height:480px}.rp-dossier-scroll{flex:none;max-height:none;overflow:visible}.rp-dossier-actions{margin-top:auto}.rp-dossier-hero{grid-template-columns:minmax(0,1fr) minmax(100px,32%)}#rpPhaseTabs>button{flex:1;grid-template-columns:minmax(0,1fr);justify-items:center;row-gap:4px;padding:8px 4px;min-height:66px}.rp-tab-glyph{grid-row:1}.rp-tab-glyph .ic{width:20px;height:20px}#rpPhaseTabs b{font-size:10px}#rpPhaseTabs small{position:absolute;right:5px;top:4px;font-size:8px}.rp-dossier-heading>h2{font-size:23px}html[data-endfield=true] #page-reverse .rp-controls button{min-width:80px}html[data-endfield=true] #page-reverse .rp-grp+.rp-grp{border:0;padding:0}.rp-dossier-section h3{flex-wrap:wrap}.rp-dossier-heading{padding-bottom:12px}}
+@container reversePage (width < 680px) or (height < 510px){html[data-endfield=true] body #page-reverse>.ef-reverse-workspace{height:100%;min-height:0;overflow:auto;gap:12px;padding:4px}.rp-split{grid-template-columns:minmax(0,1fr);gap:22px;flex:none}.rp-queue{height:350px}#rpInspector{min-height:480px}.rp-dossier-scroll{flex:none;max-height:none;overflow:visible}.rp-dossier-actions{margin-top:auto}.rp-dossier-hero{grid-template-columns:minmax(0,1fr) minmax(100px,32%)}#rpPhaseTabs>button{flex:1;grid-template-columns:minmax(0,1fr);justify-items:center;row-gap:4px;padding:8px 4px;min-height:66px}.rp-tab-glyph{grid-row:1}.rp-tab-glyph .ic{width:20px;height:20px}#rpPhaseTabs b{font-size:10px}#rpPhaseTabs small{position:absolute;right:5px;top:4px;font-size:8px}.rp-dossier-heading>h2{font-size:23px}html[data-endfield=true] #page-reverse .rp-controls button{min-width:80px}html[data-endfield=true] #page-reverse .rp-grp+.rp-grp{border:0;padding:0}.rp-dossier-section h3{flex-wrap:wrap}.rp-dossier-heading{padding-bottom:12px}}
 @media(prefers-reduced-motion:reduce){html[data-endfield=true] body #rpTable tbody tr,html[data-endfield=true] body #rpTable tbody tr:before{transition:none}}
 
 
@@ -131,7 +131,7 @@ html[data-endfield=true] #rpInspector .rp-dossier-actions .btn{min-width:110px;m
 #page-reverse:not(.active) .rp-mission-mark:before,#page-reverse:not(.active) .rp-mission-mark:after,#rpTable tr[data-rp-visible=false] .rp-mission-mark:before,#rpTable tr[data-rp-visible=false] .rp-mission-mark:after{animation-play-state:paused}
 html[data-endfield=true] body #rpTable tbody tr.rp-has-cover:after{content:'';position:absolute;inset:0;z-index:-2;pointer-events:none;background-image:var(--rp-row-cover);background-size:cover;background-position:35% 38%;opacity:.4;mask-image:linear-gradient(90deg,#000 0,#000b 28%,transparent 85%)}
 html[data-theme=light_endfield] body #rpTable tbody tr.rp-has-cover:after{opacity:.26}
-@media(max-width:760px){.rp-tab-mission{width:26px;height:26px}}
+@container reversePage (width < 680px) or (height < 510px){.rp-tab-mission{width:26px;height:26px}}
 @media(prefers-reduced-motion:reduce){.rp-mission-mark:before,.rp-mission-mark:after{animation:none;opacity:0;will-change:auto}}
 
 .rp-dossier-status>.rp-status-mission{flex:0 0 28px;width:28px;height:28px;margin:0}
@@ -143,3 +143,7 @@ html[data-endfield=true] #rpTable .rp-st.err,.rp-dossier-status[data-status=err]
 
 /* Static states are quieter without moving their row's text or target center. */
 .rp-mission-mark:not([data-mission-state=run])>.rp-mission-icon{position:absolute;left:9%;top:9%;width:82%;height:82%}
+@container reversePage (width < 420px){
+ html[data-endfield=true] #page-reverse .title-row,
+ html[data-endfield=true] #page-reverse .rp-grp{flex-wrap:wrap;min-width:0;max-width:100%}
+}

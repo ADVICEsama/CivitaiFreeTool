@@ -3,7 +3,7 @@
 const SETTINGS_CATEGORIES = [
   { id: "general", label: "目录与账号", icon: "folder", description: "先配置存放位置和账号，其余选项可保持默认。" },
   { id: "download", label: "下载行为", icon: "download", description: "选择下载完成后生成哪些文件，以及旧版本如何处理。" },
-  { id: "appearance", label: "外观与布局", icon: "sparkles", description: "配色、信息密度和路径显示可即时预览并保存。主题切换后请点保存。" },
+  { id: "appearance", label: "外观与布局", icon: "sparkles", description: "配色、字号和路径显示可即时预览并保存。主题切换后请点保存。" },
   { id: "performance", label: "性能", icon: "settings", description: "四档性能、动画与绘制帧率、GPU 兼容性及缓存；按设备调整，不改变模型文件。" },
   { id: "shortcuts", label: "快捷键", icon: "settings", description: "默认关闭。点击按钮绑定，修改后可单项重置到初始；Esc / 退格清除，删除模型仍需确认。" },
   { id: "network", label: "网络与代理", icon: "globe", description: "网络正常时无需改动。关闭证书验证会降低连接安全性。" },
@@ -21,7 +21,7 @@ const WORKBENCH_SETTING_HELP = {
   download_hud_motion: "线条展开、进度线平滑推进、窗口入场；隐藏时停止动画，系统减少动画设置优先。",
   download_hud_theme: "可跟随软件亮暗模式，或固定使用终末地亮色、暗色；使用细长平面胶囊布局。",
   endfield_parallax: "终末地侧栏与背景的等高线缓慢流动，背景随鼠标呈现分层透视。文字和控件不动；关闭或系统减少动画时静止，隐藏窗口暂停绘制。",
-  theme: "只提供终末地亮色和暗色，强调色统一使用黄色。等高线替代顶部氛围背景，自动关闭 Mica；字体、字号、信息密度和圆角可独立调整。旧主题配置会按原亮暗迁移。",
+  theme: "只提供终末地亮色和暗色，强调色统一使用黄色。等高线替代顶部氛围背景，自动关闭 Mica；字体和字号可独立调整。旧主题配置会按原亮暗迁移。",
   api_key: "用于查询和下载 C 站模型。在 Civitai 账号页面生成后粘贴到这里。",
   download_name_mode: "下载入队时自动命名，不需要下载后再改。中文需要百度翻译配置，失败保留 C站名字；多个文件保留格式/精度后缀避免重名。原文件名中本来已有的版本文字不会删除。",
   filename_include_version: "默认关闭。开启后使用“模型名字-原始版本号.后缀”，版本号不翻译；C站名/中文名改名和手动编辑也遵循此设置。缺少版本信息时不编造版本号。",
@@ -48,7 +48,7 @@ const WORKBENCH_SETTING_HELP = {
   name_scroll_speed: "10–240 像素/秒；越大越快。默认 70，修改立即生效并保存。只滚动被截断的单行名称。",
   name_scroll_start_pause: "0–5000 毫秒；每轮开头及重新悬停时的停顿，默认 350。可设 0，立即滚动。",
   name_scroll_end_pause: "0–5000 毫秒；滚到末尾后的停顿，默认 250，随后回到开头循环。",
-  masonry_card_width: "140–420 px；瀑布流采用原宽度，方格按比例缩小。模型页滑杆或 Alt + 滚轮都可调整，普通滚轮仍用于浏览模型。",
+  masonry_card_width: "140–420 px；窄窗口会自动缩小瀑布流卡片，方格大小单独设置。模型页滑杆或 Alt + 滚轮都可调整，普通滚轮仍用于浏览模型。",
   folder_picker_show_paths: "仅控制分类选择窗口。默认只显示文件夹名字，也可在该窗口顶部临时切换并记住。",
   cache_detail_images: "把详情中已加载的在线缩略图缓存在本机，重复打开优先读取缓存。不下载原图；关闭后不写新缓存。",
   performance_profile: "极致跟随屏幕刷新率；高保留动画、背景 60 FPS；均衡保留动画、背景 30 FPS；低关闭界面动画。只改界面，不改变下载或模型设置，立即保存。",
@@ -86,7 +86,7 @@ function settingRow(key, label, type, opts, tip) {
   let input = "";
   if(type === "modelcards") return window.CFTModelCards.settingsMarkup();
   if (type === "bool") {
-    input = '<label class="setting-switch"><input type="checkbox"' + attrs + ((["zebra_rows","integrated_titlebar"].includes(key) ? value !== false : value) ? " checked" : "") + '/><span>开启</span></label>';
+    input = '<label class="setting-switch"><input type="checkbox"' + attrs + ((key==="integrated_titlebar" ? value !== false : value) ? " checked" : "") + '/><span>开启</span></label>';
   } else if (type === "select") {
     input = '<select class="input"' + attrs + '>' + opts.map((o) => {
       const val = Array.isArray(o) ? o[0] : o;
@@ -349,8 +349,6 @@ function filterWorkbenchSettings() {
   if (empty) empty.hidden = !q || total > 0;
 }
 function applyWorkbenchThemeOptions() {
-  const zebra = document.querySelector('[data-key="zebra_rows"]');
-  if (zebra) { zebra.disabled = false; zebra.checked = state.cfg.zebra_rows !== false; }
   if ($("#settingsSearch")) filterWorkbenchSettings();
 }
 function updateRulesGuide() {
@@ -446,14 +444,28 @@ function isModelFavorite(path){
   return !!key && (state.cfg.model_favorites||[]).some(p=>normalizedModelPath(p)===key);
 }
 async function toggleModelFavorite(path){
-  // 重渲染前先量出按钮位置：粒子喷射用固定坐标，不受 renderMm 重建节点影响
+  // Capture the animation origin before awaiting the save.
   const willLike=!isModelFavorite(path);
   let burstRect=null;
   try{ burstRect=window.CFTFavoriteBurst?.captureRect(path)||null; }catch(_){}
   try{
     const result=await api.call('toggle_model_favorite',path);
     if(!result?.ok){showToast(result?.msg||'收藏保存失败');return;}
-    state.cfg.model_favorites=result.favorites;renderMm();
+    mmFavoriteSnapshot ??= new Set((state.cfg.model_favorites || []).map(p=>normalizedModelPath(p)));
+    state.cfg.model_favorites=result.favorites;
+    const on=isModelFavorite(path);
+    const selector='[data-path="'+CSS.escape(path)+'"]';
+    for(const row of document.querySelectorAll('#mmMasonry .ms-card'+selector+',#mmTable tbody tr'+selector)){
+      const toggle=row.querySelector('.model-fav-toggle');
+      if(toggle){
+        toggle.setAttribute('aria-pressed',String(on));
+        toggle.setAttribute('aria-label',on?'取消收藏置顶':'收藏并置顶');
+      }
+      const title=row.querySelector('.ms-name,.ml-1');
+      const star=title?.querySelector('.model-star');
+      if(on && title && !star)title.insertAdjacentHTML('afterbegin',window.CFTModelCards.favoriteIcon());
+      if(!on)star?.remove();
+    }
     const button=$('#dFavorite');if(button && normalizedModelPath(detailRow?.path)===normalizedModelPath(path))button.setAttribute('aria-pressed',String(isModelFavorite(path)));
     try{ window.CFTFavoriteBurst?.fire(burstRect,willLike,null,path); }catch(_){}
     showToast(result.favorite?'已收藏并置顶':'已取消收藏置顶');
@@ -580,11 +592,11 @@ function initializeWorkbench() {
   });
   syncModelInspector($("#page-models").classList.contains("active"));
   $("#settingsForm").addEventListener("input", e => {
-    if (e.target.matches("[data-key], #organizeRules") && !["ui_mode", "browser_fallback_enabled", "show_file_paths", "custom_accent_enabled", "custom_accent", "ui_density", "ui_corners", "ambient_bg"].includes(e.target.dataset.key)) markSettingsDirty();
+    if (e.target.matches("[data-key], #organizeRules") && !["ui_mode", "browser_fallback_enabled", "show_file_paths", "custom_accent_enabled", "custom_accent", "ambient_bg"].includes(e.target.dataset.key)) markSettingsDirty();
     if (e.target.id === "organizeRules") updateRulesGuide();
   });
   $("#settingsForm").addEventListener("change", e => {
-    if (e.target.matches("[data-key]") && !["ui_mode", "browser_fallback_enabled", "show_file_paths", "custom_accent_enabled", "custom_accent", "ui_density", "ui_corners", "ambient_bg"].includes(e.target.dataset.key)) markSettingsDirty();
+    if (e.target.matches("[data-key]") && !["ui_mode", "browser_fallback_enabled", "show_file_paths", "custom_accent_enabled", "custom_accent", "ambient_bg"].includes(e.target.dataset.key)) markSettingsDirty();
   });
   $("#settingsForm").addEventListener("click", async e => {
     if(e.target.closest('#openBrowserPage')){const result=await api.call('open_in_browser');setStatus(result?.msg || '已请求打开浏览器界面');return;}
@@ -670,8 +682,3 @@ function initializeWorkbench() {
   });
 }
 document.addEventListener("DOMContentLoaded", initializeWorkbench);
-window.addEventListener("resize", () => {
-  const z = Number(document.documentElement.style.zoom) || 1;
-  document.documentElement.dataset.compactLayout = window.innerWidth / z < 1080 ? "true" : "false";
-  document.documentElement.dataset.narrowLayout = window.innerWidth / z < 760 ? "true" : "false";
-});
