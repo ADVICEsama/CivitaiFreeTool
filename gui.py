@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """CivitaiFreeTool GUI —— 免费的全功能 Civitai 模型下载/管理/反向解析工具
 五个标签页：批量下载 / 下载管理 / 模型管理 / 反向解析 / 设置
-全部功能免费开放，无任何付费墙。"""
+仅限个人非商业自用，授权范围见 LICENSE。"""
 import json
 import os
 import queue
@@ -67,7 +67,7 @@ class CivitaiFreeGUI(tk.Tk):
     def __init__(self):
         super().__init__()
         self._setup_fonts()
-        self.title("CivitaiFreeTool — Civitai 模型下载/管理/反向解析（免费全功能）")
+        self.title("CivitaiFreeTool — Civitai 模型下载/管理/反向解析（限个人非商业自用）")
         self.geometry("1180x720")
         self.minsize(980, 620)
         self.cfg = config.load()
@@ -2155,7 +2155,8 @@ class CivitaiFreeGUI(tk.Tk):
         bar.pack(fill="x", padx=8, pady=6)
         ui.GlowButton(bar, text="保存设置", command=self._save_settings, kind="primary").pack(side="left")
         ui.GlowButton(bar, text="测试 API 连接", command=self._test_api).pack(side="left", padx=6)
-        ttk.Label(page, text="CivitaiFreeTool v1.0 —— 独立实现的免费替代工具，全部功能开放。\n"
+        ttk.Label(page, text="CFT-PL-2.0：个人可免费使用、修改和二次开发，仅限非商业自用。\n"
+                             "保留署名和许可，可免费转载、网盘分享完整官方原版。修改版不得分发。\n"
                              "数据来自 Civitai 官方公开 API；请遵守 Civitai 服务条款与模型作者许可。",
                   foreground="#666", justify="left").pack(anchor="w", padx=10, pady=10)
 

@@ -298,20 +298,22 @@ function mmFavoriteForOrder(path) {
   return mmFavoriteSnapshot ? mmFavoriteSnapshot.has(normalizedModelPath(path)) : isModelFavorite(path);
 }
 function switchPage(name) {
+  if (name === "settings" && window.__ready && !$("#settingsSearch")) buildSettingsForm();
   const returningToModels = name === "models" && !$("#page-models.active");
   if (name !== "settings" && typeof settingsHaveChanges === "function" && settingsHaveChanges()) {requestSettingsLeave(()=>switchPage(name));return;}
   if(typeof refreshApiKeyGates === "function")refreshApiKeyGates();
-  if (name !== "models") fmClose();
+  if (name !== "models") {fmClose();window.CFTMotion?.cancelReveal?.('models');}
   if (name !== "models" && $("#detailMask").style.display === "flex") closeDetail();
   $$(".nav-tab").forEach((t) => t.classList.toggle("active", t.dataset.page === name));
   $$(".page").forEach((p) => p.classList.toggle("active", p.id === "page-" + name));
   if (typeof syncModelInspector === "function") syncModelInspector(name === "models");
-  if (typeof applyTextAndWindowAppearance === "function") applyTextAndWindowAppearance();
+  // The native theme, font and window frame are applied by applyUiAppearance, not navigation.
   if (returningToModels && mmFavoriteSnapshot) {
     mmFavoriteSnapshot = null;
     applyMmFilter();
   }
   if (name === "models") mmScanIfNeeded();
+  if (name === "reverse" && window.__ready) rpRefresh();
   if (name === "download") refreshDlTarget();
   if (name === "updates") renderUpdatesPage();
   if (name === "dlmanager" && typeof refreshDownloadHistory === "function") {refreshDownloadHistory();dlRefresh();}
@@ -1087,6 +1089,9 @@ async function dlRefresh() {
     const tasks = await api.call("get_tasks");
     if(request!==dlRefreshRequest||dlDragging)return;
     state.dlTasks = tasks || [];
+    const transferring=state.dlTasks.some(task=>task.status==='downloading');
+    window.CFTEndfield?.signal('download',transferring);
+    window.CFTEndfield?.signal('dlmanager',transferring);
     const presentedTasks=window.CFTDownloadPresentation?.prepareTasks(state.dlTasks)||state.dlTasks;
     state.dlPresentedCount=presentedTasks.length;
     if(!document.querySelector('#page-dlmanager.active')||document.hidden){
@@ -1371,14 +1376,22 @@ $("#ctxMenu").addEventListener("click", async (e) => {
 
 // ================= 模型管理 =================
 function mmScanIfNeeded() {
-  if (!state.models.length && !$("#mmScan").disabled) mmScan();
+  if(!state.models.length && !$("#mmScan").disabled)mmScan();
+  else mmResumeCovers();
 }
+
+function mmResumeCovers(){
+  if(document.hidden||!$('#page-models.active'))return;
+  if(mmThumbQueue.size)mmPumpThumbs();
+  if(mmPrefetchPaused&&!mmScanPolling)mmPrefetchAllCovers();
+}
+document.addEventListener('visibilitychange',mmResumeCovers);
 
 let mmScanRequest = false, mmScanPolling = false;
 async function mmScan() {
   if (mmScanRequest || mmScanPolling) return;
   if (!window.__ready) { setStatus('初始化中，请稍候 ...'); return; }
-  mmScanRequest = true; mmMissingCovers.clear(); setStatus('正在扫描 ...');
+  mmScanRequest = true; mmResetCoverRequests(); setStatus('正在扫描 ...');
   try { await api.call('scan_models'); pollMmScan(); }
   catch (e) { setStatus('扫描未开始，请重试'); }
   finally { mmScanRequest = false; }
@@ -1386,6 +1399,7 @@ async function mmScan() {
 function pollMmScan() {
   if (mmScanPolling) return;
   mmScanPolling = true;
+  window.CFTEndfield?.signal('models',true);
   (async()=>{try{
     for (;;) {
       await new Promise(r=>setTimeout(r,350));
@@ -1395,21 +1409,25 @@ function pollMmScan() {
       const rows = JSON.parse((await api.call('get_scan_rows')) || '[]');
       if (!Array.isArray(rows)) throw Error('scan rows');
       state.models = rows;
+      updateHistoryRequest=null;
       const cfg = await api.call('get_config'); if(cfg?.model_favorites)state.cfg.model_favorites=cfg.model_favorites;
       const alive=new Set(rows.map(r=>r.path));for(const set of [state.mmChecked,state.mmSel])for(const p of set)if(!alive.has(p))set.delete(p);
-      try { const u=await api.call('get_model_updates');if(u?.items)applyUpdatePayload(u); } catch(_){}
+      // Scan rows carry just the badge. Fetch version histories only where used.
+      if(rows.length && !Object.hasOwn(rows[0],'upd')){
+        await ensureUpdateHistory(true); // older browser bridge
+      }else{
+        state.mmUpdItems=null;
+        if($('#page-updates.active'))renderUpdatesPage();
+      }
       applyMmFilter(); setStatus(status.msg || '扫描完成：'+rows.length+' 个模型'); $('#mmCount').textContent=rows.length+' 个'; try{mmPrefetchAllCovers();}catch(_){}
       break;
     }
-  }catch(e){setStatus('读取扫描结果失败，请重试');}finally{mmScanPolling=false;}})();
+  }catch(e){setStatus('读取扫描结果失败，请重试');}finally{mmScanPolling=false;window.CFTEndfield?.signal('models',false);}})();
 }
 
 function renderMm() {
   setMasonrySize((state.cfg || {}).masonry_card_width, false);
   setModelListSize((state.cfg || {}).model_list_size, false);
-  const _scMV=$("#mmMasonryViewport")?.scrollTop||0;
-  const _scM = ($("#mmMasonry") || {}).scrollTop || 0;
-  const _scT = ($("#mmTableWrap") || {}).scrollTop || 0;
   let rows = state.display.slice();
   if (state.mmSort.col) {
     const c = state.mmSort.col;
@@ -1429,20 +1447,23 @@ function renderMm() {
   rows = window.CFTModelManagement?.pageRows(rows) || rows;
   window.CFTModelCards?.configureView(state.mmView);
   if (state.mmView === "masonry" || state.mmView === "grid") {
-    renderMasonry(rows,{mv:_scMV,m:_scM});
-    if($("#mmMasonryViewport"))$("#mmMasonryViewport").scrollTop=_scMV;
-    if ($("#mmMasonry")) $("#mmMasonry").scrollTop = _scM;
-    if ($("#mmTableWrap")) $("#mmTableWrap").scrollTop = _scT;
+    renderMasonry(rows);
     return;
   }
   ++mmMasonryRenderVersion;
+  if($('#mmMasonry').dataset.rendering==='true')mmViewKeys.delete($('#mmMasonry'));
   $('#mmMasonry').dataset.rendering='false';
   // 切回列表时恢复容器显示
   $("#mmTableWrap").style.display = "block";
   $("#mmMasonry").style.display = "none";
   const root = (state.cfg && state.cfg.models_dir) || "";
   const tbody = $("#mmTable tbody");
-  const listKey=mmViewStamp(rows);if(tbody.dataset.cacheKey===listKey&&tbody.dataset.rendering==='false'&&tbody.children.length){mmSyncCachedSelection(tbody);mmApplyCols();return;}tbody.dataset.cacheKey=listKey;
+  const listKey=mmViewStamp(rows);if(mmViewKeys.get(tbody)===listKey&&tbody.dataset.rendering==='false'&&tbody.children.length){
+    mmSyncCachedSelection(tbody);mmApplyCols();
+    if(mmThumbScope!==tbody)mmStartThumbs(tbody);
+    return;
+  }
+  mmViewKeys.set(tbody,listKey);
   const rowHtml = (r, i) => {
     const rel = root ? r.path.replace(root.replace(/\\/g, "/"), "").replace(/^\//, "") : r.path;
     return '<tr '+(window.CFTModelCards?.cardAttributes(r)||'')+' data-idx="' + (i+(window.CFTModelManagement?.offset()||0)) + '" data-path="' + esc(r.path) + '" class="' + (state.mmChecked.has(r.path) ? "sel-row" : "") + (normalizedModelPath(state.historyFocusPath)===normalizedModelPath(r.path)?" history-focus":"") + '">' +
@@ -1462,80 +1483,193 @@ function renderMm() {
       "<td data-col='size'>" + fmtSize(r.size) + "</td><td class='c-time' data-col='mtime'>" + fmtTime(r.mtime) + "</td>" +
       "<td class='c-path' data-col='path' data-full='" + esc(rel.replace(/[^\\/]+$/, "")) + "' data-tip='" + esc(r.path) + "'>" + esc(short(rel.replace(/[^\\/]+$/, ""), 26) || "\\") + "</td></tr>";
   };
+  const _scT=$('#mmTableWrap').scrollTop;
   const listVersion=mmMasonryRenderVersion;let listOffset=0;tbody.replaceChildren();tbody.dataset.rendering='true';if(rows.length>32){const height=({1:42,2:58,3:78})[document.documentElement.dataset.modelListSize]||78;tbody.style.minHeight=(rows.length*(height+8)+25)+'px';}mmStartThumbs(tbody);
-  const appendRows=()=>{if(listVersion!==mmMasonryRenderVersion||state.mmView!=='list')return;const end=Math.min(rows.length,listOffset+8),part=document.createElement('tbody');part.innerHTML=rows.slice(listOffset,end).map((r,i)=>rowHtml(r,listOffset+i)).join('');const created=[...part.children];tbody.append(...created);const hidden=new Set(JSON.parse($('#mmTable').dataset.hiddenColumns||'[]'));for(const row of created){for(const td of row.querySelectorAll('[data-col]'))if(hidden.has(td.dataset.col))td.style.display='none';mmObserveThumbs(row);}listOffset=end;
+  const appendRows=()=>{if(listVersion!==mmMasonryRenderVersion||state.mmView!=='list')return;const end=Math.min(rows.length,listOffset+20),part=document.createElement('tbody');part.innerHTML=rows.slice(listOffset,end).map((r,i)=>rowHtml(r,listOffset+i)).join('');const created=[...part.children];tbody.append(...created);const hidden=new Set(JSON.parse($('#mmTable').dataset.hiddenColumns||'[]'));for(const row of created){for(const td of row.querySelectorAll('[data-col]'))if(hidden.has(td.dataset.col))td.style.display='none';mmObserveThumbs(row);}listOffset=end;
     if(listOffset<rows.length)requestAnimationFrame(appendRows);else{tbody.dataset.rendering='false';tbody.style.minHeight='';window.dispatchEvent(new Event('cft:model-layout-ready'));if($('#mmTableWrap'))$('#mmTableWrap').scrollTop=_scT;}
   };appendRows();
   tbody.querySelectorAll("td[data-col]:not([data-col=sel]):not([data-col=name]):not([data-col=path])").forEach(td=>td.title=td.textContent.trim());
   $("#mmCheckLabel").textContent = "已勾选 " + state.mmChecked.size + " 个";
   mmApplyCols();
-  if ($("#mmMasonry")) $("#mmMasonry").scrollTop = _scM;
-  if ($("#mmTableWrap")) $("#mmTableWrap").scrollTop = _scT;
 }
 
-// 分批加载封面缩略图（每次 40 个，避免大传输卡顿）
-async function loadUpdThumbs() {
-  const imgs = Array.from(document.querySelectorAll("#updTable img.upd-cov[data-path]"));
-  const paths = imgs.map((i) => i.dataset.path).filter(Boolean);
-  if (!paths.length) return;
-  try {
-    const json = await api.call("get_covers", Array.from(new Set(paths)),256);
-    const covers = JSON.parse(json || "{}");
-    imgs.forEach((i) => { const b = covers[i.dataset.path]; if (b) i.src = "data:image/jpeg;base64," + b; });
-  } catch (e) { /* 缩略图失败不影响 */ }
-}
-
-function _applyCoverCache(root) {
-  // 重绘后立刻用缓存同步填充已加载过的封面（同一 JS 任务内完成 → 不闪屏）
-  const scope = root || document;
-  scope.querySelectorAll("img.thumb, img.ms-img").forEach((img) => {
-    const p = img.dataset.path;
-    if (!p || !state.coverCache) return;
-    const du = state.coverCache.get(p);
-    if (du && !String(img.src || "").startsWith("data:")) {
-      img.src = du;
-      const w = img.closest(".ms-img-wrap");
-      if (w && w.dataset.ph === "loading") w.dataset.ph = "ok";
+// Reuse inventory thumbnails and send only small, visible batches over the bridge.
+let updateCovers=null;
+function loadUpdThumbs(){
+  updateCovers?.disconnect();
+  const pending=new Set();
+  let busy=false;
+  async function drain(observer){
+    if(busy)return;
+    busy=true;
+    try{
+      while(pending.size&&observer===updateCovers){
+        const imgs=[...pending].slice(0,4);
+        imgs.forEach(img=>pending.delete(img));
+        try{
+          const raw=await api.call('get_covers',[...new Set(imgs.map(img=>img.dataset.path))],256);
+          const covers=typeof raw==='string'?JSON.parse(raw):raw;
+          for(const img of imgs){
+            const data=covers?.[img.dataset.path];
+            if(data&&img.isConnected&&observer===updateCovers)img.src='data:image/jpeg;base64,'+data;
+          }
+        }catch{} // Cover errors never block the results.
+        await new Promise(requestAnimationFrame);
+      }
+    }finally{busy=false;}
+  }
+  updateCovers=new IntersectionObserver((entries,observer)=>{
+    if(observer!==updateCovers)return;
+    for(const {target:img,isIntersecting} of entries){
+      if(!isIntersecting){pending.delete(img);continue;}
+      const src=state.coverCache.get(img.dataset.path);
+      if(src)img.src=src;
+      else if(!img.hasAttribute('src'))pending.add(img);
     }
-  });
+    drain(observer);
+  },{rootMargin:'200px'});
+  for(const img of document.querySelectorAll('#updTable img:is(.upd-cov,.upd-thumb)[data-path]'))updateCovers.observe(img);
 }
-const mmMissingCovers=new Set(),mmCoverEdges=new Map(),mmCoverRevisions=new Map();
-function mmInvalidateCover(path){state.coverCache.delete(path);mmMissingCovers.delete(path);mmCoverEdges.delete(path);mmCoverRevisions.set(path,(mmCoverRevisions.get(path)||0)+1);}let mmThumbObserver=null,mmThumbQueue=new Map(),mmThumbNodes=new Map(),mmThumbBusy=false;
+
+const mmMissingCovers=new Set(),mmCoverEdges=new Map();
+function mmInvalidateCover(path){
+  state.coverCache.delete(path);
+  mmMissingCovers.delete(path);
+  mmCoverEdges.delete(path);
+  mmCoverReads.delete(path);
+}
+let mmThumbObserver=null,mmThumbQueue=new Map(),mmThumbNodes=new Map(),mmThumbBusy=false;
 function mmRequiredCoverEdge(){const zoom=Number(document.documentElement.style.zoom)||1,dpr=Math.max(1,devicePixelRatio||1),width=state.mmView==='list'?Math.max(1024,($('#mmTableWrap')?.clientWidth||1200)*.65):Number(state.cfg.masonry_card_width||320);return Math.min(1280,Math.max(320,Math.ceil(width*zoom*dpr/64)*64));}
-function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';};img.src=source;}if(wrap)wrap.dataset.ph=phase;}}
+function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{if(img.getAttribute('src')!==source||state.coverCache.get(path)!==source)return;img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';};img.src=source;}if(wrap)wrap.dataset.ph=phase;}}
 function mmTrimCoverCache(){let bytes=0;for(const v of state.coverCache.values())bytes+=v.length*2;while(state.coverCache.size>mmPlan().cacheEntries||bytes>mmPlan().cacheMB*1024*1024){const key=state.coverCache.keys().next().value;if(key===undefined)break;bytes-=state.coverCache.get(key).length*2;state.coverCache.delete(key);mmCoverEdges.delete(key);}}
-async function mmPumpThumbs(){if(mmThumbBusy)return;mmThumbBusy=true;try{while(mmThumbQueue.size){if(!$('#page-models.active')||document.hidden){mmThumbQueue.clear();break;}const batch=[...mmThumbQueue.keys()].slice(0,4);batch.forEach(p=>mmThumbQueue.delete(p));const edge=mmRequiredCoverEdge(),missing=batch.filter(p=>(!state.coverCache.has(p)||(mmCoverEdges.get(p)||0)<edge)&&!mmMissingCovers.has(p));for(const p of batch)if(state.coverCache.has(p))mmApplyThumb(p,state.coverCache.get(p),'ok');if(missing.length){try{const revisions=new Map(missing.map(p=>[p,mmCoverRevisions.get(p)||0]));const raw=await api.call('get_covers',missing,edge),covers=typeof raw==='string'?JSON.parse(raw||'{}'):raw||{};for(const p of missing){if((mmCoverRevisions.get(p)||0)!==revisions.get(p))continue;if(covers[p]){const source='data:image/jpeg;base64,'+covers[p];state.coverCache.delete(p);state.coverCache.set(p,source);mmCoverEdges.set(p,edge);mmApplyThumb(p,source,'ok');}else{mmMissingCovers.add(p);mmApplyThumb(p,null,'none');}}mmTrimCoverCache();}catch(_){for(const p of missing)mmApplyThumb(p,null,'fail');}}await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));}}finally{mmThumbBusy=false;}}
-function mmObserveThumbs(scope){for(const img of scope.querySelectorAll('img.ms-img[data-path],img.thumb[data-path]')){img.loading='lazy';img.decoding='async';const path=img.dataset.path;if(!mmThumbNodes.has(path))mmThumbNodes.set(path,new Set());mmThumbNodes.get(path).add(img);mmThumbObserver.observe(img.closest('.ms-card,tr[data-path]')||img);}}
-function mmStartThumbs(scope){mmThumbObserver?.disconnect();mmThumbQueue.clear();mmThumbNodes=new Map();mmThumbObserver=new IntersectionObserver(entries=>{for(const e of entries)for(const img of e.target.matches('img')?[e.target]:e.target.querySelectorAll('img.ms-img[data-path],img.thumb[data-path]')){const path=img.dataset.path;img.dataset.coverNear=String(e.isIntersecting);if(!e.isIntersecting){if(mmKeepCoversInMemory())continue;if(!e.target.isConnected||!$('#page-models').classList.contains('active'))continue;if(img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;img.removeAttribute('src');mmThumbQueue.delete(path);continue;}if(state.coverCache.has(path)){mmApplyThumb(path,state.coverCache.get(path),'ok');}if(!mmMissingCovers.has(path)&&(!state.coverCache.has(path)||(mmCoverEdges.get(path)||0)<mmRequiredCoverEdge()))mmThumbQueue.set(path,true);}mmPumpThumbs();},{rootMargin:'250px'});mmObserveThumbs(scope);}
-async function loadThumbs(start){if(!start)mmStartThumbs($('#mmTable'));}
+// Visible rows and background prefetch share an in-flight read. A replacement,
+// rescan or higher-resolution request supersedes the old response, even on error.
+const mmCoverReads=new Map();
+function mmResetCoverRequests(){
+  ++mmPrefetchToken;
+  mmCoverReads.clear();
+  mmMissingCovers.clear();
+}
+async function mmReadCovers(paths,edge){
+  const waiting=new Set(),batch=[];
+  for(const path of new Set(paths)){
+    if(state.coverCache.has(path)){
+      mmApplyThumb(path,state.coverCache.get(path),'ok');
+      if((mmCoverEdges.get(path)||0)>=edge)continue;
+    }
+    if(mmMissingCovers.has(path))continue;
+    const read=mmCoverReads.get(path);
+    if(read&&read.edge>=edge)waiting.add(read.promise);
+    else batch.push(path);
+  }
+  if(batch.length){
+    const read={edge};
+    for(const path of batch)mmCoverReads.set(path,read);
+    read.promise=(async()=>{
+      try{
+        const raw=await api.call('get_covers',batch,edge);
+        const covers=typeof raw==='string'?JSON.parse(raw||'{}'):raw;
+        if(!covers||typeof covers!=='object'||Array.isArray(covers))throw Error();
+        for(const path of batch){
+          if(mmCoverReads.get(path)!==read)continue;
+          if(covers[path]){
+            const src='data:image/jpeg;base64,'+covers[path];
+            state.coverCache.delete(path);
+            state.coverCache.set(path,src);
+            mmCoverEdges.set(path,edge);
+            mmApplyThumb(path,src,'ok');
+          }else if(!state.coverCache.has(path)){
+            mmMissingCovers.add(path);
+            mmApplyThumb(path,null,'none');
+          }
+        }
+        mmTrimCoverCache();
+      }catch{
+        for(const path of batch)if(mmCoverReads.get(path)===read&&!state.coverCache.has(path))mmApplyThumb(path,null,'fail');
+      }finally{
+        for(const path of batch)if(mmCoverReads.get(path)===read)mmCoverReads.delete(path);
+      }
+    })();
+    waiting.add(read.promise);
+  }
+  await Promise.all(waiting);
+}
+async function mmPumpThumbs(){
+  if(mmThumbBusy)return;
+  mmThumbBusy=true;
+  try{
+    while(mmThumbQueue.size){
+      // A minimized WebView can keep its intersections; no new observer event
+      // is guaranteed on restore. Leave the remaining visible reads queued.
+      if(!$('#page-models.active')||document.hidden)break;
+      const batch=[...mmThumbQueue.keys()].slice(0,4);
+      batch.forEach(p=>mmThumbQueue.delete(p));
+      await mmReadCovers(batch,mmRequiredCoverEdge());
+      await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
+    }
+  }finally{mmThumbBusy=false;}
+}
+// Only near-viewport images get a src. A cached data URL is not a reason
+// to ask the browser to parse/decode every cover in the entire inventory.
+let mmThumbScope=null;
+function mmObserveThumbs(scope){
+  for(const img of scope.querySelectorAll('img.ms-img[data-path],img.thumb[data-path]')){
+    img.loading='lazy';img.decoding='async';
+    const path=img.dataset.path;
+    if(!mmThumbNodes.has(path))mmThumbNodes.set(path,new Set());
+    mmThumbNodes.get(path).add(img);
+    mmThumbObserver.observe(img.closest('.ms-card,tr[data-path]')||img);
+  }
+}
+function mmStartThumbs(scope){
+  mmThumbObserver?.disconnect();mmThumbQueue.clear();
+  mmThumbNodes=new Map();mmThumbScope=scope;
+  mmThumbObserver=new IntersectionObserver((entries,observer)=>{
+    if(observer!==mmThumbObserver)return;
+    let edge;
+    for(const e of entries){
+      const img=e.target.querySelector('img.ms-img[data-path],img.thumb[data-path]');
+      if(!img||!img.isConnected)continue;
+      const path=img.dataset.path;
+      img.dataset.coverNear=String(e.isIntersecting);
+      if(!e.isIntersecting){
+        mmThumbQueue.delete(path);
+        if(!img.hasAttribute('src')||!$('#page-models.active'))continue;
+        if(img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;
+        img.onload=img.onerror=null;
+        img.removeAttribute('src');
+        continue;
+      }
+      edge??=mmRequiredCoverEdge();
+      if(state.coverCache.has(path))mmApplyThumb(path,state.coverCache.get(path),'ok');
+      if(!mmMissingCovers.has(path)&&(!state.coverCache.has(path)||(mmCoverEdges.get(path)||0)<edge))mmThumbQueue.set(path,true);
+    }
+    mmPumpThumbs();
+  },{rootMargin:'250px'});
+  mmObserveThumbs(scope);
+}
+async function loadThumbs(start){if(!start&&state.mmView==='list')mmStartThumbs($('#mmTable tbody'));}
 
 // ===== 全量封面预取 + 首次启动自动扫描 =====
 // 原管线只给视口附近（rootMargin 250px）的卡片加载封面，滚动离开还会把 src 去掉，
 // 所以远一点的卡片永远是空的。这里在扫描完成后按批把【全部】模型的封面取回来放进缓存。
-let mmPrefetchToken = 0;
+let mmPrefetchToken = 0,mmPrefetchPaused=false;
 
 // ===== 按性能档位分级：档位越高，封面预取越激进、缓存越大、占位缓冲越宽 =====
 const MM_PROFILE_PLAN = {
-  // keepInMemory：为 true 时封面常驻内存，卡片滚出视口也不清 src，滚回来立刻可见
-  // keepInMemory：封面数据常驻内存（滚动回来不再向后端取图）；
+  // 数据驻留受缓存预算约束；视口外的图像元素不保留 src。
   // keepPad 控制实际挂在 DOM 里的图数量——挂得越多滚动越慢，实测 0.5~0.6 屏最平衡。
   // virtualize：视口外占位。滚回上方时恢复不可靠（会出现空白卡），默认关闭；
   // 需要时可加 ?virtual=1 或把下面改成 true 做实验。
-  extreme:  { prefetch: true,  batch: 32, gap: 8,  cacheEntries: 4096, cacheMB: 256, keepPad: 0.6, keepInMemory: true,  virtualize: false },
-  high:     { prefetch: true,  batch: 24, gap: 12, cacheEntries: 2048, cacheMB: 192, keepPad: 0.55, keepInMemory: true,  virtualize: false },
-  balanced: { prefetch: true,  batch: 16, gap: 24, cacheEntries: 512,  cacheMB: 48,  keepPad: 0.45, keepInMemory: true,  virtualize: false },
-  low:      { prefetch: false, batch: 8,  gap: 32, cacheEntries: 256,  cacheMB: 64,  keepPad: 0.35, keepInMemory: false, virtualize: false },
+  extreme:  { prefetch: true,  batch: 32, gap: 8,  cacheEntries: 4096, cacheMB: 256, keepPad: 0.6, virtualize: false },
+  high:     { prefetch: true,  batch: 24, gap: 12, cacheEntries: 2048, cacheMB: 192, keepPad: 0.55, virtualize: false },
+  balanced: { prefetch: true,  batch: 16, gap: 24, cacheEntries: 512,  cacheMB: 48,  keepPad: 0.45, virtualize: false },
+  low:      { prefetch: false, batch: 8,  gap: 32, cacheEntries: 256,  cacheMB: 64,  keepPad: 0.35, virtualize: false },
 };
-function mmKeepCoversInMemory(){ return mmPlan().keepInMemory === true; }
 function mmPlan(){
   const name = document.documentElement.dataset.performanceProfile || '';
   return MM_PROFILE_PLAN[name] || MM_PROFILE_PLAN.high;
 }
-function mmPlanLabel(){
-  const name = document.documentElement.dataset.performanceProfile || '';
-  return ({ extreme: '极致', high: '高', balanced: '均衡', low: '低' })[name] || '自定义';
-}
-
 function mmAllCoverPaths(){
   const rows = (Array.isArray(state.display) && state.display.length) ? state.display : (state.models || []);
   return rows.map(r => r && r.path).filter(Boolean);
@@ -1543,56 +1677,35 @@ function mmAllCoverPaths(){
 
 async function mmPrefetchAllCovers(){
   const token = ++mmPrefetchToken;
-  if(document.hidden) return { skipped: true };
+  mmPrefetchPaused=false;
   const plan = mmPlan();
-  if(!plan.prefetch){
-    setStatus(`性能档位「${mmPlanLabel()}」：封面仅在滚动到卡片时按需加载`);
-    return { total: 0, skipped: "profile" };
+  if(!plan.prefetch)return {total:0,skipped:'profile'};
+  if(document.hidden||!$('#page-models.active')){mmPrefetchPaused=true;return {paused:true};}
+  const edge=mmRequiredCoverEdge(),all=mmAllCoverPaths().slice(0,plan.cacheEntries);
+  const todo=all.filter(p=>(!state.coverCache.has(p)||(mmCoverEdges.get(p)||0)<edge)&&!mmMissingCovers.has(p));
+  let done=0;
+  // Large base64 bridge replies block WebView2. Visible reads always run first.
+  const size=Math.min(plan.batch,4);
+  for(let i=0;i<todo.length;i+=size){
+    if(i===0)await new Promise(resolve=>setTimeout(resolve,80));
+    while(mmThumbBusy||mmThumbQueue.size){
+      await new Promise(resolve=>setTimeout(resolve,40));
+      if(token!==mmPrefetchToken||document.hidden||!$('#page-models.active'))break;
+    }
+    if(token!==mmPrefetchToken)return {cancelled:true,done,total:todo.length};
+    if(document.hidden||!$('#page-models.active')){mmPrefetchPaused=true;return {paused:true,done,total:todo.length};}
+    const batch=todo.slice(i,i+size);
+    await mmReadCovers(batch,edge);
+    done+=batch.length;
+    if(done<todo.length)await new Promise(r=>setTimeout(r,plan.gap));
   }
-  const edge = mmRequiredCoverEdge();
-  const all = mmAllCoverPaths();
-  if(!all.length) return { total: 0 };
-  const todo = all.filter(p => (!state.coverCache.has(p) || (mmCoverEdges.get(p) || 0) < edge) && !mmMissingCovers.has(p));
-  if(!todo.length){
-    setStatus(`封面已就绪：${all.length} 个模型`);
-    return { total: all.length, done: 0 };
-  }
-  const BATCH = plan.batch;
-  let done = 0;
-  for(let i = 0; i < todo.length; i += BATCH){
-    if(token !== mmPrefetchToken) return { cancelled: true, done, total: todo.length };
-    if(document.hidden) return { paused: true, done, total: todo.length };
-    const batch = todo.slice(i, i + BATCH);
-    try{
-      const raw = await api.call('get_covers', batch, edge);
-      const covers = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
-      for(const p of batch){
-        if(covers[p]){
-          const src = 'data:image/jpeg;base64,' + covers[p];
-          state.coverCache.set(p, src);
-          mmCoverEdges.set(p, edge);
-          mmApplyThumb(p, src, 'ok');
-        }else{
-          mmMissingCovers.add(p);
-          mmApplyThumb(p, null, 'none');
-        }
-      }
-    }catch(_){ /* 单批失败不影响其它批 */ }
-    done = Math.min(i + batch.length, todo.length);
-    setStatus(`正在加载封面 ${done} / ${todo.length}（${mmPlanLabel()}）`);
-    await new Promise(r => setTimeout(r, plan.gap));
-  }
-  mmTrimCoverCache();
-  _applyCoverCache(document);
-  const ok = all.length - mmMissingCovers.size;
-  setStatus(`封面加载完成：${ok} / ${all.length}`);
   return { total: all.length, done };
 }
 
 // 首次打开（本地还没有扫描结果）时自动扫描一次，并把进度写在左下角状态栏
 let mmAutoScanDone = false;
 async function mmAutoScanIfEmpty(){
-  if(mmAutoScanDone) return;
+  if(mmAutoScanDone || mmScanRequest || mmScanPolling) return;
   mmAutoScanDone = true;
   if(state.cfg && state.cfg.onboarding_done === false) return;   // 引导未完成时不打扰
   const rows = Array.isArray(state.models) ? state.models : [];
@@ -1601,12 +1714,7 @@ async function mmAutoScanIfEmpty(){
     return;
   }
   setStatus('正在自动扫描模型 ...');
-  try{
-    await api.call('scan_models');
-    pollMmScan();                                                // 完成后会自动触发全量封面
-  }catch(_){
-    setStatus('自动扫描未开始，可手动点「扫描模型」');
-  }
+  await mmScan();
 }
 
 // 切性能档位后立即生效：调下限、换批大小，必要时重新预取
@@ -1616,18 +1724,12 @@ function mmSyncPlanOnProfileChange(){
   if(name === mmPlanSnapshot) return;
   mmPlanSnapshot = name;
   mmTrimCoverCache();                              // 换到低档时把缓存收回来
-  if(mmPlan().prefetch) mmPrefetchAllCovers();     // 换到高档时补预取
+  mmPrefetchAllCovers(); // Also cancel pending batches when switching to low.
 }
 window.addEventListener('cft:config-saved', () => setTimeout(mmSyncPlanOnProfileChange, 250));
 window.addEventListener('cft:ui-ready', () => {
   setTimeout(() => { mmAutoScanIfEmpty(); }, 700);
 });
-window.addEventListener('cft:model-layout-ready', () => {
-  // 渲染完成后补一次可见封面的应用（缓存里已有的话立刻上屏）
-  _applyCoverCache(document);
-});
-
-
 // ===== 表头列宽拖拽（v2.1.74 重做）=====
 // 规则：拖动某列右缘的分隔线 → 调整【该列】；若该列是"模型信息"（弹性 auto 列），则调整它右边那一列。
 // 这样：拖「基础」左边的线 = 调「基础」（分隔线归属直觉一致）；宽度增减由弹性列自动吸收 → 表格永远铺满、右侧不留空。
@@ -1864,25 +1966,61 @@ function mmMasonryColumns(root){
  const columns=getComputedStyle(root).gridTemplateColumns;
  return columns&&columns!=='none'?columns.split(' ').length:1;
 }
-const mmViewCache=new Map();let mmFilterRevision=0;let mmFilterSignature=null;
+const mmViewKeys=new WeakMap();
+let mmFilterRevision=0;let mmFilterSignature=null;
 // 缓存键只放真正影响卡片外观的字段；has_cover / mtime / type_filter 也要放，
 // 否则换封面或替换文件后不会重绘。
-function mmViewStamp(rows){return mmFilterRevision+'|'+JSON.stringify(rows.map(r=>[r.path,r.name,r.civitai_name,r.base,r.ver,r.size,r.author,r.type,r.upd,r.has_cover,r.mtime,r.type_filter]))+'|'+JSON.stringify(Object.fromEntries(Object.entries(state.cfg||{}).filter(([k])=>k.startsWith('model_')||k.startsWith('masonry_'))));}
-function mmSyncCachedSelection(root){for(const card of root.querySelectorAll('.ms-card')){const on=state.mmChecked.has(card.dataset.path);card.classList.toggle('checked',on);card.setAttribute('aria-selected',String(on));}for(const row of root.querySelectorAll('tr[data-path]'))row.classList.toggle('sel-row',state.mmChecked.has(row.dataset.path));$('#mmCheckLabel').textContent='已勾选 '+state.mmChecked.size+' 个';}
-function renderMasonry(rows,restore={}) {
- $('#mmTableWrap').style.display='none';const root=$('#mmMasonry'),view=state.mmView,key=mmViewStamp(rows),version=++mmMasonryRenderVersion;
- if(root.dataset.rendering==='false'&&root.dataset.renderedView&&root.dataset.cacheKey===key&&root.dataset.renderedView!==view){window.CFTModelManagement?.releaseCards([...root.children]);const fragment=document.createDocumentFragment();fragment.append(...root.children);mmViewCache.set(root.dataset.renderedView,{key,fragment});}
- root.style.display='grid';
- if(root.dataset.renderedView===view&&root.dataset.cacheKey===key&&root.dataset.rendering==='false'&&root.children.length){mmSyncCachedSelection(root);window.CFTModelManagement?.ensureLayout();return;}
- const cached=mmViewCache.get(view);window.CFTModelManagement?.releaseCards([...root.children]);root.replaceChildren();mmStartThumbs(root);root.dataset.renderedView=view;root.dataset.cacheKey=key;
- if(cached?.key===key){root.append(cached.fragment);mmViewCache.delete(view);root.dataset.rendering='false';mmSyncCachedSelection(root);window.CFTModelManagement?.observeCards([...root.children]);mmStartThumbs(root);window.CFTModelCards?.observeCards();window.dispatchEvent(new Event('cft:model-layout-ready'));return;}
- let offset=0;root.dataset.rendering='true';
- const append=()=>{if(version!==mmMasonryRenderVersion||!['masonry','grid'].includes(state.mmView))return;const began=performance.now(),template=document.createElement('template');let end=offset;while(end<rows.length&&end<offset+6){const part=document.createElement('template');part.innerHTML=modelCardHtml(rows[end],end+(window.CFTModelManagement?.offset()||0),{checked:state.mmChecked.has(rows[end].path)});template.content.append(part.content);end++;if(performance.now()-began>=4)break;}const created=[...template.content.children];root.append(template.content);window.CFTModelManagement?.observeCards(created);
- offset=end;root.dataset.renderedCount=String(offset);if(offset<rows.length)requestAnimationFrame(append);else{root.dataset.rendering='false';window.CFTModelManagement?.ensureLayout();mmStartThumbs(root);window.CFTModelCards?.observeCards();window.dispatchEvent(new Event('cft:model-layout-ready'));if(restore.mv!==undefined&&$('#mmMasonryViewport'))$('#mmMasonryViewport').scrollTop=restore.mv;if(restore.m!==undefined)root.scrollTop=restore.m;}
- };append();$('#mmCheckLabel').textContent='已勾选 '+state.mmChecked.size+' 个';
+function mmViewStamp(rows){return mmFilterRevision+'|'+(state.historyFocusPath||'')+'|'+(window.CFTModelManagement?.offset()||0)+'|'+JSON.stringify(rows.map(r=>[r.path,r.name,r.civitai_name,r.base,r.ver,r.size,r.author,r.type,!!r.upd,r.upd?.other_base,r.upd?.has_update,r.upd?.latest_name,r.upd?.latest_base,r.upd?.behind,r.upd?.url,r.has_cover,r.mtime,r.type_filter,r.hash,r.info?.creator]))+'|'+JSON.stringify(Object.fromEntries(Object.entries(state.cfg||{}).filter(([k])=>k.startsWith('model_')||k.startsWith('masonry_'))));}
+function mmSyncCachedSelection(root){for(const card of root.querySelectorAll('.ms-card')){const on=state.mmChecked.has(card.dataset.path);card.classList.toggle('checked',on);if(card.getAttribute("aria-selected")!==String(on))card.setAttribute("aria-selected",String(on));}for(const row of root.querySelectorAll('tr[data-path]'))row.classList.toggle('sel-row',state.mmChecked.has(row.dataset.path));$('#mmCheckLabel').textContent='已勾选 '+state.mmChecked.size+' 个';}
+function renderMasonry(rows) {
+  $('#mmTableWrap').style.display='none';
+  const root=$('#mmMasonry'),key=mmViewStamp(rows);
+  root.style.display='grid';
+  root.dataset.renderedView=state.mmView;
+  // Grid and waterfall have identical markup. Never discard a populated
+  // viewport (or interrupt its pending batches) just to change CSS tracks.
+  if(mmViewKeys.get(root)===key && root.children.length){
+    mmSyncCachedSelection(root);
+    if(mmThumbScope!==root)mmStartThumbs(root);
+    window.CFTModelManagement?.ensureLayout();
+    return;
+  }
+  const viewport=$('#mmMasonryViewport'),restore=root.childElementCount?viewport.scrollTop:0;
+  const version=++mmMasonryRenderVersion,base=window.CFTModelManagement?.offset()||0;
+  mmViewKeys.set(root,key);
+  window.CFTModelManagement?.releaseCards(root.children);
+  root.replaceChildren();
+  window.CFTModelCards?.observeCards();
+  mmStartThumbs(root);
+  root.dataset.rendering='true';
+  let offset=0;
+  const append=()=>{
+    if(version!==mmMasonryRenderVersion||state.mmView==='list')return;
+    const start=performance.now(),parts=[];
+    do{
+      if(offset>=rows.length)break;
+      const row=rows[offset];
+      parts.push(modelCardHtml(row,base+offset,{checked:state.mmChecked.has(row.path)}));
+      offset++;
+    }while(parts.length<24&&performance.now()-start<3);
+    const template=document.createElement('template');
+    template.innerHTML=parts.join('');
+    const cards=[...template.content.children];
+    mmObserveThumbs(template.content);
+    root.append(template.content);
+    window.CFTModelManagement?.observeCards(cards);
+    window.CFTModelCards?.observeCards(cards);
+    root.dataset.renderedCount=String(offset);
+    if(offset<rows.length){requestAnimationFrame(append);return;}
+    root.dataset.rendering='false';
+    window.CFTModelManagement?.ensureLayout();
+    window.dispatchEvent(new Event('cft:model-layout-ready'));
+    if(restore&&!viewport.scrollTop)viewport.scrollTop=restore;
+  };
+  append();
+  $('#mmCheckLabel').textContent='已勾选 '+state.mmChecked.size+' 个';
 }
-
-async function loadMasonryThumbs(start){if(!start)mmStartThumbs($('#mmMasonry'));}
+async function loadMasonryThumbs(start){if(!start&&state.mmView!=='list')mmStartThumbs($('#mmMasonry'));}
 
 // ===== 瀑布流视口外占位（保留盒子与列高，只把内容挪到离屏片段） =====
 // 卡片节点本身不动，孩子节点移入 DocumentFragment 保存；回来时原样塞回，
@@ -2026,6 +2164,7 @@ function mmVirtBindScroll(){
   if(!vp || vp.dataset.virtBound === '1') return;
   vp.dataset.virtBound = '1';
   vp.addEventListener('scroll', () => {
+    if(!mmVirtEnabled || !mmVirtSupported())return;
     mmVirtSchedule();
     clearTimeout(mmVirtIdleTimer);
     mmVirtIdleTimer = setTimeout(() => { mmVirtInvalidate(); mmVirtSchedule(); }, 250);
@@ -2154,7 +2293,7 @@ function applyMmFilter() {
     mmFavoriteSnapshot = null;
     mmFilterSignature = signature;
     ++mmFilterRevision;
-    mmViewCache.clear();
+
   }
   const kw = $("#mmFilter").value.trim().toLowerCase();
   window.CFTModelManagement?.filterChanged();
@@ -2218,8 +2357,21 @@ function updTip(u) {
   parts.push("· 点击去 C 站看新版（不会自动下载）");
   return parts.join(" ");
 }
+let updateHistoryRequest=null;
+async function ensureUpdateHistory(force=false){
+  if(!force && state.mmUpdItems)return;
+  if(!updateHistoryRequest){
+    const inventory=state.models;
+    const request=api.call('get_model_updates').then(u=>{
+      if(updateHistoryRequest===request&&inventory===state.models&&u?.items)applyUpdatePayload(u);
+    }).catch(()=>{}).finally(()=>{if(updateHistoryRequest===request)updateHistoryRequest=null;});
+    updateHistoryRequest=request;
+  }
+  await updateHistoryRequest;
+}
 function applyUpdatePayload(u){
   if(!u||!u.items)return;
+  updateHistoryRequest=null;
   applyUpdatesToRows(u.items);state.mmUpdCheckedAt=u.checked_at||0;
   state.updBatches=Array.isArray(u.batches)?u.batches.filter(b=>b&&b.id&&b.items&&typeof b.items==="object"&&!Array.isArray(b.items)):[];
   if(_updHistorical()&&!state.updBatches.some(b=>b.id===state.updBatchId)){state.updBatchId="current";state.updSel.clear();}
@@ -2251,12 +2403,12 @@ async function mmCheckUpdatesFlow(force, paths) {
     }
     return;
   }
-  state.updCheckPolling=true;state.updBatchId="current";state.updSel.clear();state.updProgress={running:true,done:0,newer:0,total:r.total||0,checked_at:r.checked_at||Date.now()/1000,paths:r.paths||paths||[],items:{}};window.CFTUpdates?.sync();if($("#page-updates.active"))renderUpdatesPage();
+  window.CFTEndfield?.signal('updates',true);state.updCheckPolling=true;state.updBatchId="current";state.updSel.clear();state.updProgress={running:true,done:0,newer:0,total:r.total||0,checked_at:r.checked_at||Date.now()/1000,paths:r.paths||paths||[],items:{}};window.CFTUpdates?.sync();if($("#page-updates.active"))renderUpdatesPage();
   setStatus("检查更新中 0/" + (r.total || "?") + " …");
   const timer = setInterval(async () => {
     const p = await api.call("get_mm_update_state");
     if (!p) return;
-    state.updProgress=p;window.CFTUpdates?.sync();
+    window.CFTEndfield?.signal('updates',p.running);state.updProgress=p;window.CFTUpdates?.sync();
     if(p.running&&$("#page-updates.active"))renderUpdatesPage();
     if (p.running) {
       setStatus("检查更新中 " + (p.done || 0) + "/" + (p.total || 0) + " · 已发现 " + (p.newer || 0) + " 个有更新（再点一次按钮可停止）");
@@ -2487,12 +2639,7 @@ function _updPagerHtml(pages, page) {
 async function renderUpdatesPage() {
   const tbody = $("#updTbody");
   if (!tbody) return;
-  if (!state.mmUpdItems) {
-    try {
-      const u = await api.call("get_model_updates");
-      if (u && u.items) applyUpdatePayload(u);
-    } catch (e) { /* 忽略 */ }
-  }
+  if (!state.mmUpdItems) await ensureUpdateHistory();
   const items = state.mmUpdItems || {};
   const all = _updFilterRows();
   const visible=new Set(all.map(x=>x.path));for(const p of state.updSel)if(!visible.has(p)||_updHistorical())state.updSel.delete(p);
@@ -2543,8 +2690,7 @@ async function renderUpdatesPage() {
       if(!state.updProgress?.running&&row!==cursor)tbody.insertBefore(row,cursor);
       cursor=row.nextElementSibling;
     }
-  loadUpdThumbs();
-    loadDdThumbs(tbody, pageRows.map((x) => x.path), 256);
+    loadUpdThumbs();
   }
 
   // 表头排序指示
@@ -2747,6 +2893,7 @@ $("#ctxMenu").addEventListener("click", async (e) => {
 
 // 批量更新：逐条按各自下拉选中的版本入队（每条几百毫秒，带进度）
 async function updBatchDownload(paths) {
+  if(!state.mmUpdItems)await ensureUpdateHistory();
   if(_updHistorical()){setStatus("历史批次只读，请切回当前批次下载更新");return;}
   const items = state.mmUpdItems || {};
   const picks = [];
@@ -3489,6 +3636,8 @@ async function showModelDetail(path, historyId = "", options = {}) {
       '<div class="dt-ag"><div class="dt-ag-h">主要操作</div><div class="dt-ag-b">' +
         '<button class="btn btn-primary" id="dEditInfo">' + _icon("pencil") + '编辑信息</button>' +
         '<button class="btn" id="dShare" data-action-icon="external"><span data-i18n="share.action">'+esc(CFTI18n.t('share.action'))+'</span></button>'+
+        (d.path&&!historyId&&state.models.some(r=>r.path===d.path)?
+          '<button class="btn" id="dPoster" data-action-icon="pencil" aria-haspopup="dialog"><span data-i18n="poster.title">'+esc(CFTI18n.t('poster.title'))+'</span></button>':'')+
         '<button class="btn" id="dSite" data-tip="在浏览器打开该模型在 C 站的主页">' + _icon("external") + '打开 C 站</button>' +
       "</div></div>" +
       '<div class="dt-ag"><div class="dt-ag-h">文件</div><div class="dt-ag-b">' +
@@ -4011,7 +4160,7 @@ async function showAbout() {
           <span class="about-eyebrow">YOUR MODELS / YOUR WORKBENCH</span>
           <h2 class="about-name" id="aboutTitle">关于 CivitaiFreeTool</h2>
           <p class="about-slogan">下载、归档、反向解析与工作流分析。<br>一个工作台，整理你的模型收藏。</p>
-          <div class="about-signal"><span aria-hidden="true">&gt;&gt;&gt;</span><b>免费全功能</b><span aria-hidden="true">CFT / LOCAL</span></div>
+          <div class="about-signal"><span aria-hidden="true">&gt;&gt;&gt;</span><b data-i18n="about.license.badge">仅限个人非商业使用</b><span aria-hidden="true">CFT / LOCAL</span></div>
           <div class="about-author">
             <a class="about-contact" id="rdHome" href="https://space.bilibili.com/273101122">作者：爱德怀斯official <span aria-hidden="true">↗</span></a>
             <a class="about-contact" id="rdGroup" href="https://qm.qq.com/q/EbnuVZB4wE">QQ 群：909810278 <span aria-hidden="true">↗</span></a>
@@ -4025,8 +4174,9 @@ async function showAbout() {
         <div class="about-poster-caption"><h3>模型收藏，从这里开始<span aria-hidden="true">↗</span></h3><p>CIVITAI FREE TOOL / MODEL WORKBENCH</p></div>
       </div>
       <details class="about-details">
-        <summary id="aboutDetailsToggle">字体许可与社区鸣谢 <span aria-hidden="true">＋</span></summary>
+        <summary id="aboutDetailsToggle"><b data-i18n="about.credits">软件许可、字体与鸣谢</b> <span aria-hidden="true">＋</span></summary>
         <div class="about-details-body">
+          <p class="about-license-summary" data-i18n="about.license.summary">${esc(CFTI18n.t('about.license.summary'))}</p>
           <section class="ef-credits" aria-label="字体与设计出处">
             
             <div class="about-credit"><b>鸿蒙黑体 / HarmonyOS Sans</b><a id="aboutDisplayFontSource" href="https://developer.huawei.com/consumer/cn/design/resource/">原始发布与授权记录 ↗</a></div>
@@ -4034,6 +4184,7 @@ async function showAbout() {
             <p class="about-legal">终末地为非官方视觉参考。LINE Seed Sans Bold 1.002（© LINE 2020）按 SIL OFL 1.1 使用；字体与许可记录见源码 docs/FONT-NOTICES.md。</p>
           </section>
           <section class="about-thanks" aria-label="社区贡献者"><h4>感谢社区贡献者</h4><div class="about-contribs" id="aboutContribs" role="status" aria-live="polite">正在读取贡献者…</div></section>
+          <div class="about-license-text" lang="zh-CN"></div>
         </div>
       </details>
     </div>
@@ -4045,6 +4196,21 @@ async function showAbout() {
   document.body.appendChild(dlg);
 
   const contributorsRequest=new AbortController(),entryAnimations=[];let closed=false;
+  const details=dlg.querySelector('.about-details');
+  details.addEventListener('toggle',async()=>{
+    const body=details.querySelector('.about-license-text');
+    if(!details.open||body.textContent)return;
+    let license;
+    try{license=await api.call('get_software_license');}catch{/* Show the local fallback below. */}
+    if(closed)return;
+    if(typeof license==='string'&&license.trim()){
+      body.textContent=license;
+    }else{
+      body.removeAttribute('lang');
+      body.dataset.i18n='about.license.unavailable';
+      body.textContent=CFTI18n.t('about.license.unavailable');
+    }
+  });
   const updateStatus=document.createElement('span');updateStatus.className='about-update-status';updateStatus.setAttribute('role','status');dlg.querySelector('.about-actions').before(updateStatus);const report=text=>{updateStatus.textContent=text;setStatus(text);};
   dlg.querySelector('#aboutCheckUpdate').onclick=async()=>{const button=dlg.querySelector('#aboutCheckUpdate');button.disabled=true;report(CFTI18n.t('about.update.checking'));try{const result=await api.call('check_app_update');if(!result?.ok)throw Error('check');if(result.available){report(CFTI18n.t('about.update.available')+' '+result.version);delete button.dataset.i18n;const caption=button.querySelector('.ef-action-caption')||button;caption.dataset.i18n='about.update.open';caption.textContent=CFTI18n.t('about.update.open');button.onclick=()=>api.call('open_url',result.url);}else report(CFTI18n.t('about.update.current'));}catch{report(CFTI18n.t('about.update.failed'));}finally{button.disabled=false;}};
 
@@ -4093,14 +4259,22 @@ if (_logoEl) _logoEl.addEventListener("click", showAbout);
   tip.style.display = "none";
   document.body.appendChild(tip);
   // The trigger can scroll away while the pointer stays still.
+  let anchor = null, pending;
   const dismissTip = () => {
+    clearTimeout(pending);
+    anchor = null;
     clearTimeout(tip._h);
     tip.style.display = "none";
   };
+  window.addEventListener("blur", dismissTip);
+  document.documentElement.addEventListener("mouseleave", dismissTip);
   document.addEventListener("pointerdown", dismissTip, true);
   document.addEventListener("scroll", dismissTip, true);
   document.addEventListener("keydown", dismissTip, true);
   document.addEventListener("mousemove", (e) => {
+    if (anchor && anchor.contains(e.target) && !e.buttons) return;
+    if (anchor || e.buttons) dismissTip();
+    if (e.buttons) return;
     const imageHost=e.target?.closest?.('img,.ms-img-wrap,.upd-info,.dt-cover,.dt-gallery,.iv-filmstrip');
     const imageCell=e.target?.closest?.('td');
     if(imageHost||imageCell?.querySelector('img')){tip.style.display='none';return;}
@@ -4116,19 +4290,34 @@ if (_logoEl) _logoEl.addEventListener("click", showAbout);
       text = (full != null ? full : cur) || "";
     }
     if (!text || !text.trim()) { tip.style.display = "none"; return; }
+    const button=t.closest('button,[role="button"],[role="tab"]');
+    if (button) {
+      dismissTip();
+      anchor=button;
+      const show=()=>{
+        if (!button.isConnected || !button.matches(':hover')) return dismissTip();
+        const box=button.getBoundingClientRect();
+        showTip(text,box.left+box.width/2,box.bottom,box);
+      };
+      if(button.closest('.ef-model-icon-strip')) pending=setTimeout(show,350);
+      else show();
+    } else showTip(text,e.clientX,e.clientY);
+  });
+  function showTip(text,cx,cy,box) {
     tip.textContent = text.trim();
     tip.style.display = "block";
     tip.classList.add("show");
     const zf = parseFloat(document.documentElement.style.zoom) || 1;
     tip.style.maxWidth=Math.min(360,(innerWidth-16)/zf)+"px";
+    tip.style.width=box?'max-content':'';
     const width=tip.offsetWidth*zf,height=tip.offsetHeight*zf;
-    const x=e.clientX+14+width>innerWidth-8?e.clientX-width-14:e.clientX+14;
-    const y=e.clientY+14+height>innerHeight-8?e.clientY-height-14:e.clientY+14;
+    const x=box?cx-width/2:(cx+14+width>innerWidth-8?cx-width-14:cx+14);
+    const y=cy+14+height>innerHeight-8?(box?box.top:cy)-height-14:cy+14;
     tip.style.left=Math.max(8,Math.min(x,innerWidth-width-8))/zf+"px";
     tip.style.top=Math.max(8,Math.min(y,innerHeight-height-8))/zf+"px";
     clearTimeout(tip._h);
-    tip._h = setTimeout(() => { tip.style.display = "none"; }, 3000);
-  });
+    tip._h = setTimeout(dismissTip, 3000);
+  }
 })();
 
 // ===== 模型管理右键菜单 =====
@@ -4558,8 +4747,12 @@ function rpSelectionSync() {
   $("#rpSelectedCount").textContent = "已选 " + count + " 项";
   $("#rpRemoveSel").disabled = !count;$("#rpStartSelected").disabled = !count || !!state.rpRunning;
 }
+let rpRefreshRequest=0;
 async function rpRefresh() {
-  const rows = await api.call("rp_get_rows") || [];state.rpRows = rows;
+  const request=++rpRefreshRequest;
+  const rows = await api.call("rp_get_rows") || [];
+  if(request!==rpRefreshRequest)return;
+  state.rpRows = rows;
   rpShown = rpVisibleRows(rows);rpSelectionSync();
   const signature = JSON.stringify([rpShown,Array.from(rpChecked)]);
   if(signature === rpRenderSignature){window.CFTReverse?.sync(rows,rpShown);return;}rpRenderSignature = signature;
@@ -4600,7 +4793,7 @@ async function rpStartScope(selected=false) {
   if(!paths.length){setStatus(selected?"请先勾选要反查的模型":"没有符合筛选的待反查模型");return;}
   const started=await api.call("rp_start",paths,$("#rpOnlyFailed").checked);
   if(!started){setStatus("反查未开始：请检查 API Key、失败筛选或已有任务");return;}
-  state.rpRunning=true;$("#rpStart").disabled=true;$("#rpStartSelected").disabled=true;$("#rpPause").disabled=false;$("#rpStop").disabled=false;pollRp();
+  window.CFTEndfield?.signal('reverse',true);state.rpRunning=true;$("#rpStart").disabled=true;$("#rpStartSelected").disabled=true;$("#rpPause").disabled=false;$("#rpStop").disabled=false;pollRp();
 }
 $("#rpStart").addEventListener("click",()=>rpStartScope(false));
 $("#rpStartSelected").addEventListener("click",()=>rpStartScope(true));
@@ -4623,7 +4816,7 @@ function pollRp() {
       s = await api.call("rp_state");
       await rpRefresh();
     } catch (e) { s = null; }
-    state.rpRunning=!!s?.running;rpSelectionSync();rpProgRender(s);
+    state.rpRunning=!!s?.running;window.CFTEndfield?.signal('reverse',state.rpRunning);rpSelectionSync();rpProgRender(s);
     if (s && s.running) setStatus("反向解析 " + s.done + "/" + s.total + (s.paused ? "（已暂停）" : ""));
     else if (s && !s.running && s.total > 0) {
       clearInterval(t);
@@ -5123,12 +5316,22 @@ async function init() {
   try { syncViewSeg(); } catch (e) { /* 忽略 */ }
   const vtb = $("#mmViewToggle");
   if (vtb) vtb.textContent = state.mmView === "masonry" ? "列表视图" : "瀑布流";
-  buildSettingsForm();
+  // The settings page enumerates local fonts and storage. Don't put this
+  // hidden form on the first-frame path; navigation above can build it early.
+  if (!$("#settingsSearch")) {
+    setModelListSize(state.cfg.model_list_size,false);
+    const prepareSettings = () => { if (!$("#settingsSearch")) buildSettingsForm(); };
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (window.requestIdleCallback) requestIdleCallback(prepareSettings, {timeout:1500});
+      else setTimeout(prepareSettings, 0);
+    }));
+  }
   addUrlRow();
   dlRefresh();
   setInterval(dlRefresh, 1000);
-  setInterval(rpRefresh, 2000);
-  setStatus("就绪");
+  setInterval(()=>{if(!document.hidden && $("#page-reverse.active") && !state.rpRunning)rpRefresh();}, 2000);
+  // The status bar already starts ready. Don't obscure a newly opened dossier
+  // with a startup toast or replace a more specific initialization warning.
   window.dispatchEvent(new Event("cft:ui-ready"));
   // 首次使用引导（未配置 API key 时自动弹出）
   if (!state.cfg.api_key && !state.cfg.onboarding_done) {
@@ -5247,7 +5450,9 @@ async function finishOnboarding(options={}) {
   buildSettingsForm();
   applyZoom(Number(state.cfg.ui_zoom) || 100);
   document.documentElement.dataset.theme = normalizeEndfieldTheme(state.cfg.theme, state.cfg);
-  if(window.CFTModalMotion)await CFTModalMotion.hide($("#obMask"));else $("#obMask").style.display = "none";
+  if(window.CFTModalMotion){
+    if(await CFTModalMotion.hide($("#obMask"))===false)return false;
+  }else $("#obMask").style.display = "none";
   setOnboardingBackground(false);
   switchPage(obStartPage);
   setStatus(skip?'已跳过引导；可在设置里重新打开，联网功能使用时再填写 Key。':'引导已完成。可在设置里随时重新打开。');
@@ -5305,11 +5510,14 @@ function syncViewSeg() {
 }
 
 function mmSetView(v) {
+  const previous=state.mmView;
   state.mmView = ["masonry","grid"].includes(v) ? v : "list";
   const t = document.getElementById("mmViewToggle");
   if (t) t.textContent = state.mmView === "masonry" ? "\ud83d\udccb \u5217\u8868\u89c6\u56fe" : "\ud83d\uddbc\ufe0f \u7011\u5e03\u6d41";
   syncViewSeg();
   renderMm();
+  if(previous!==state.mmView && $("#page-models.active"))
+    window.CFTMotion?.reveal?.('models',$(state.mmView==='list'?'#mmTableWrap':'#mmMasonry'));
 }
 
 function syncSortDir() {

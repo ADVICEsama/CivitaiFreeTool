@@ -1,0 +1,49 @@
+.poster-mask{
+  position:fixed;inset:0;z-index:28000;display:grid;place-items:center;container:poster / size;
+  background:rgb(8 12 12 / .75);color:var(--text);overscroll-behavior:contain;
+}
+.poster-dialog{
+  box-sizing:border-box;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;
+  width:min(1460px,96cqw);height:min(1050px,94cqh);min-width:0;min-height:0;
+  --poster-veil:color-mix(in srgb,var(--surface) 88%,transparent);
+  background:linear-gradient(var(--poster-veil),var(--poster-veil)),var(--surface) url(terrain-contours.svg) right bottom/890px auto repeat-y;
+  border-image:var(--ef-band-stripe,linear-gradient(90deg,#ffef01 50%,#00cbe0 50% 75%,#e547cf 75%)) 1;
+  border-top:3px solid var(--ef-yellow);padding:0 clamp(10px,2cqw,28px) 16px;
+}
+.poster-heading,.poster-actions{display:flex;align-items:center;gap:12px}
+.poster-heading{justify-content:space-between;border-bottom:1px solid var(--border);padding:10px 0}
+.poster-heading h2{margin:0;font-size:clamp(18px,2cqw,26px);overflow-wrap:anywhere}
+.poster-heading .icon-btn{width:34px;height:34px;display:grid;place-items:center;flex:none;color:var(--text)}
+.poster-heading .ic{width:20px;height:20px}
+.poster-workspace{display:grid;min-height:0;grid-template-columns:minmax(0,1fr) clamp(312px,32cqw,410px);gap:22px;padding-top:16px}
+.poster-preview{display:grid;place-items:center;min-height:0;min-width:0;grid-template: minmax(0,1fr)/minmax(0,1fr);border:1px solid var(--border);padding:14px;background:repeating-linear-gradient(-45deg,transparent 0 7px,color-mix(in srgb,var(--text) 4%,transparent) 7px 8px)}
+.poster-preview img{width:100%;height:100%;object-fit:contain;min-width:0;min-height:0}
+.poster-preview[aria-busy=true] img{opacity:.6}
+.poster-dialog fieldset{margin:0;padding:0;min-inline-size:0;border:0}
+.poster-dialog .poster-controls{overflow:auto;padding:4px 10px 4px 4px;overscroll-behavior:contain}
+.poster-controls legend{padding:0;margin:0 0 8px;font-size:15px;font-weight:700}
+.poster-controls>fieldset+fieldset{margin-top:14px;border-top:1px solid var(--border);padding-top:8px}
+.poster-group,.poster-layers{display:flex;gap:6px;flex-wrap:wrap}
+.poster-group label{position:relative;flex:1 1 60px;cursor:pointer}
+.poster-group input{display:block;position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
+.poster-group span{box-sizing:border-box;display:grid;place-items:center;height:100%;min-height:36px;border:1px solid var(--border);font-weight:600;padding:5px 8px;overflow-wrap:anywhere;text-align:center}
+.poster-group :checked+span{color:#1c241b;background:var(--ef-yellow);border-color:transparent}
+.poster-group label:hover :not(:checked)+span{border-color:var(--text)}
+.poster-layers label{display:flex;align-items:center;gap:6px;flex:1 1 130px;min-width:0;min-height:32px;overflow-wrap:anywhere;cursor:pointer}
+.poster-layers input{width:16px;height:16px;flex:none;margin:0;accent-color:var(--ef-yellow)}
+.poster-crop>label{display:grid;grid-template-columns:1fr auto;align-items:center;margin-top:12px;font-size:14px;overflow-wrap:anywhere}
+.poster-crop input[type=range]{grid-row:2;grid-column:1/-1;min-width:0;width:100%;accent-color:var(--ef-yellow)}
+.poster-crop:disabled,.poster-layers label:has(input:disabled){opacity:.48}
+.poster-actions{justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:12px}
+.poster-dialog .poster-actions .btn[hidden]{display:none!important}
+.poster-status{padding:10px 0;font-size:14px;overflow-wrap:anywhere}
+.poster-status.is-error{font-weight:700;text-decoration:underline;text-decoration-color:var(--ef-yellow)}
+.poster-dialog :is(button,input:not([type=radio])):focus-visible,.poster-group input:focus-visible+span{outline:2px solid var(--text);outline-offset:2px}
+@container poster (width < 740px) or (height < 450px){
+  .poster-dialog{width:100%;height:100%;display:block;overflow:auto;overscroll-behavior:contain;scroll-padding-top:64px}
+  .poster-heading{position:sticky;top:0;z-index:2;background:var(--surface);padding:5px 0}
+  .poster-workspace{grid-template-columns:minmax(0,1fr);gap:12px}
+  .poster-preview{height:clamp(145px,48cqh,580px);padding:6px}
+  .poster-dialog .poster-controls{overflow:visible;padding:4px}
+  .poster-actions{justify-content:center}
+}

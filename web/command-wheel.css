@@ -1,0 +1,30 @@
+/* Physical size is capped by the smaller viewport dimension at all UI zooms. */
+.command-wheel{
+  --diameter:min(304px,calc((100vmin - 40px) / var(--ui-zoom-factor,1)));
+  position:fixed;inset:auto;translate:-50% -50%;z-index:2147483600;
+  margin:0;padding:0;box-sizing:border-box;width:var(--diameter);height:var(--diameter);
+  background:var(--surface);color:var(--text);border:1px solid var(--border);
+  border-radius:50%;outline:none;overflow:hidden;isolation:isolate;
+}
+.command-wheel .wheel-caption{
+  position:absolute;inset:28%;display:grid;place-items:center;text-align:center;
+  font-size:clamp(10px,calc(var(--diameter) * .046),14px);line-height:1.25;
+  overflow-wrap:anywhere;font-weight:700;pointer-events:none;
+}
+.command-wheel [role=menuitem]{
+  position:absolute;inset:0;display:block;width:100%;height:100%;padding:0;
+  border:0;background:color-mix(in srgb,var(--text) 9%,var(--surface));
+  color:var(--text);cursor:pointer;transform:rotate(var(--angle));
+  clip-path:polygon(21.5% 0,78.5% 0,61% 31%,39% 31%);
+  transition:background-color 120ms ease,color 120ms ease;
+}
+.command-wheel [role=menuitem]:disabled{opacity:.38;cursor:default}
+.command-wheel [role=menuitem].is-current{background:var(--ef-yellow);color:#20271d}
+.command-wheel [role=menuitem] .ic{
+  position:absolute;width:9%;height:9%;left:45.5%;top:10%;margin:0;
+  transform:rotate(calc(-1 * var(--angle)));pointer-events:none;
+}
+.command-wheel [data-action$=":previous"] .ic{rotate:90deg}
+.command-wheel [data-action$=":next"] .ic{rotate:-90deg}
+html[data-ui-animations=false] .command-wheel [role=menuitem]{transition:none}
+@media(prefers-reduced-motion:reduce){.command-wheel [role=menuitem]{transition:none}}

@@ -302,11 +302,13 @@ async function migrateStorageFromSettings() {
   finally{button.disabled=false;document.body.classList.remove('storage-busy');}
 }
 function showSettingsCategory(id) {
+  const previous=settingsCategory;
   settingsCategory = SETTINGS_CATEGORIES.some(c => c.id === id) ? id : "general";
   const search = $("#settingsSearch");
+  const changed=previous!==settingsCategory || !!search?.value;
   if (search) search.value = "";
   filterWorkbenchSettings();
-  window.CFTEndfieldSettings?.categoryChanged();
+  window.CFTEndfieldSettings?.categoryChanged(changed);
 }
 // Keep dormant preferences intact, but do not offer controls whose effect is overridden.
 function isWorkbenchSettingRelevant(key) {

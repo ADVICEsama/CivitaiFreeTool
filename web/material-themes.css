@@ -4,8 +4,8 @@
 [data-theme$="endfield"] .card{border:1px solid var(--border);border-top:2px solid var(--primary);box-shadow:none}
 [data-theme$="endfield"] .nav-tab.active .ic{color:var(--primary-fg)!important}
 [data-theme$="endfield"] #btnSaveSettings{background:var(--primary);color:var(--primary-fg)!important;box-shadow:none}
-[data-theme$="endfield"] .btn{transition:background .12s ease-out,transform .12s ease-out;border-radius:3px}
-[data-theme$="endfield"] .btn:active{transform:translateY(1px)}
+[data-theme$="endfield"] .btn{transition:background-color .12s ease-out,color .12s ease-out;border-radius:3px}
+
 [data-theme$="endfield"] h2{font-weight:700;letter-spacing:.025em}
 [data-theme$="endfield"] .btn-primary{border-left:4px solid var(--primary-fg)}
 [data-theme$="endfield"] table.grid{color:var(--text)}

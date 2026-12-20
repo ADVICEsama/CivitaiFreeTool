@@ -11,7 +11,7 @@ html[data-endfield=true] body #navTabs>.nav-tab{box-sizing:border-box;position:r
 html[data-endfield=true] body #navTabs>.nav-tab:hover:not(.active){background:var(--ef-nav-card-hover);color:var(--ef-nav-card-text)}
 html[data-endfield=true] body #navTabs>.nav-tab.active{width:calc(100% + 8px);height:70px;min-height:52px;margin-left:-8px;padding-left:23px;background:#f5f4f3;background-image:radial-gradient(#66746020 .65px,transparent .85px);background-size:6px 6px;color:#232923;border:0;font-size:calc(16px * var(--type-scale,1));font-weight:700;box-shadow:0 5px 14px #0002;transition:none;animation:ef-nav-card var(--ef-nav-enter-ms,300ms) linear both}
 /* Selected stripe reaches the sidebar edge; no thin all-around yellow border. */
-html[data-endfield=true] #navTabs .active>.ef-nav-gutter{display:block;position:absolute;left:-36px;top:0;bottom:0;width:36px;background-color:var(--ef-yellow);background-image:linear-gradient(135deg,#34390038 12.5%,transparent 12.5% 50%,#34390038 50% 62.5%,transparent 62.5%);background-size:8px 8px;pointer-events:none;animation:ef-nav-gutter-enter var(--ef-nav-enter-ms,300ms) linear both,ef-nav-stripes 1000ms linear infinite}
+html[data-endfield=true] #navTabs .active>.ef-nav-gutter{display:block;position:absolute;left:-36px;top:0;bottom:0;width:36px;background-color:var(--ef-yellow);background-image:linear-gradient(135deg,#34390038 12.5%,transparent 12.5% 50%,#34390038 50% 62.5%,transparent 62.5%);background-size:8px 8px;pointer-events:none;animation:ef-nav-gutter-enter var(--ef-nav-enter-ms,300ms) linear both,ef-nav-stripes 1000ms steps(8,end) infinite}
 /* The opaque white face always sits above the moving yellow layer.
    Its bounds/radius follow the actual card, not an independently animated mask. */
 html[data-endfield=true] body #navTabs>.nav-tab:before{content:none}
@@ -50,9 +50,19 @@ html[data-endfield=true] #navTabs>.nav-tab:focus-visible{outline:2px solid var(-
 @keyframes ef-nav-symbol-scramble{0%{content:'+'}10%{content:'×'}20%{content:'⌁'}30%{content:'/'}40%{content:'□'}50%{content:'#'}60%{content:'↗'}70%{content:'='}80%{content:'?'}90%{content:'◊'}100%{content:''}}
 @keyframes ef-nav-arrow-settle{0%,99.99%{opacity:0}100%{opacity:1}}
 @keyframes ef-nav-stripes{from{background-position:0 0}to{background-position:8px 0}}
+/* Keep the entrance, but don't re-blur a moving stripe behind a modal. */
+html[data-endfield=true] body:has(> #efTerrain[data-covered]) #navTabs .active>.ef-nav-gutter{animation-play-state:running,paused}
 html[data-ef-motion=false] #navTabs .active>.ef-nav-gutter{animation-name:ef-nav-gutter-enter}
 /* Collapse/narrow-layout keeps the established 66px icon rail. */
-html[data-endfield=true]:is([data-sidebar=collapsed],[data-narrow-layout=true]){--sidebar-width:66px}
+/* The rail uses logical pixels, including when zoom changes without a resize. */
+html[data-endfield=true]:is([data-sidebar=collapsed],[data-narrow-layout=true]){
+ --sidebar-width:clamp(40px,calc(12vw / var(--ui-zoom-factor,1)),66px);
+}
+html[data-endfield=true][data-narrow-layout=true] body .nav{
+ padding-inline:clamp(3px,calc((var(--sidebar-width) - 40px) / 2),12px);
+ padding-block:clamp(5px,calc(var(--app-height) * .02),18px);
+ gap:clamp(4px,calc(var(--app-height) * .015),12px);
+}
 html[data-endfield=true]:is([data-sidebar=collapsed],[data-narrow-layout=true]) body #navTabs{padding:2px 0 6px;gap:8px}
 html[data-endfield=true]:is([data-sidebar=collapsed],[data-narrow-layout=true]) body #navTabs:before,html[data-endfield=true]:is([data-sidebar=collapsed],[data-narrow-layout=true]) body #navTabs:after{display:none}
 html[data-endfield=true]:is([data-sidebar=collapsed],[data-narrow-layout=true]) body #navTabs>.nav-tab{width:100%;height:44px;min-height:44px;margin:0;padding:0;justify-content:center;border-radius:0!important}
@@ -73,7 +83,9 @@ html[data-endfield=true] body #aboutFloat:hover{background:transparent;color:var
 html[data-endfield=true] body .nav-right{border:0;padding-top:0;margin-left:23px;margin-top:-6px}
 html[data-endfield=true] body .nav-right .status-pill{font-size:10px;line-height:1.5;color:var(--text-dim)}
 html[data-endfield=true]:is([data-sidebar=collapsed],[data-narrow-layout=true]) .sidebar-brand{padding-right:0;margin-left:0}
-html[data-endfield=true]:is([data-sidebar=collapsed],[data-narrow-layout=true]) body .sidebar-toggle{position:static;align-self:center}
+html[data-endfield=true][data-sidebar=collapsed] body .sidebar-toggle{position:static;align-self:center}
+/* Auto-collapse has no expanded state, so do not offer a non-working toggle. */
+html[data-endfield=true][data-narrow-layout=true] body #toggleSidebar{display:none}
 html[data-endfield=true]:is([data-sidebar=collapsed],[data-narrow-layout=true]) body #aboutFloat{margin-left:0;align-self:center}
 @media(max-width:760px){html[data-endfield=true] .sidebar-brand{padding-right:0;margin-left:0}html[data-endfield=true] body .sidebar-toggle{position:static;align-self:center}html[data-endfield=true] body #aboutFloat{margin-left:0;align-self:center}}
 

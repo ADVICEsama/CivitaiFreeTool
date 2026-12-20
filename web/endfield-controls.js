@@ -44,10 +44,30 @@
  }
  function syncNumber(input){const wrap=input.closest('.ef-number-stepper');if(!wrap)return;const value=input.valueAsNumber,low=input.min===''?-Infinity:Number(input.min),high=input.max===''?Infinity:Number(input.max);wrap.querySelector('.minus').disabled=input.disabled||input.readOnly||Number.isFinite(value)&&value<=low;wrap.querySelector('.plus').disabled=input.disabled||input.readOnly||Number.isFinite(value)&&value>=high;}
  const inkMetrics=new Map(),inkCanvas=document.createElement('canvas').getContext('2d');
- function centerInk(){
-  document.querySelectorAll('.model-dossier-header>.detail-title,.ef-action-caption,.about-name,.about-ver,.about-release>span,.about-signal>span,.about-signal>b,.about-poster-caption p,.about-poster-caption h3,.about-poster-caption h3>span:not(.cft-optical-ink)').forEach(label=>{
+ const inkLabels='.model-dossier-header>.detail-title,.ef-action-caption,.ef-action-caption>[data-i18n],.about-name,.about-ver,.about-release>span,.about-signal>span,.about-signal>b,.about-poster-caption p,.about-poster-caption h3,.about-poster-caption h3>span:not(.cft-optical-ink)';
+ function centerInk(labels=document.querySelectorAll(inkLabels)){
+  const spans=[];
+  labels.forEach(label=>{
    for(const node of [...label.childNodes])if(node.nodeType===3&&node.textContent.trim()){const span=document.createElement('span');span.className='cft-optical-ink';node.replaceWith(span);span.append(node);}
-   for(const span of label.querySelectorAll(':scope>.cft-optical-ink')){const css=getComputedStyle(span),font=[css.fontStyle,css.fontWeight,css.fontSize,css.fontFamily].join(' '),key=font+'|'+span.textContent;if(!inkMetrics.has(key)){inkCanvas.font=font;const m=inkCanvas.measureText(span.textContent),offset=((m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)-(m.fontBoundingBoxAscent-m.fontBoundingBoxDescent))/2;inkMetrics.set(key,Number.isFinite(offset)?Math.max(-4,Math.min(4,offset)):0);}span.style.setProperty('--ink-center-y',inkMetrics.get(key)+'px');}
+   spans.push(...label.querySelectorAll(':scope>.cft-optical-ink'));
+  });
+  const offsets=spans.map(span=>{
+   const css=getComputedStyle(span),font=[css.fontStyle,css.fontWeight,css.fontSize,css.fontFamily].join(' ');
+   // A shared ideographic baseline keeps neighbouring Chinese captions aligned
+   // even when the glyphs or a dynamic counter change.
+   const han=span.closest('.ef-action-caption') && /\p{Script=Han}/u.test(span.textContent);
+   const sample=han?'中文测试 API':span.textContent;
+   const key=font+'|'+sample;
+   if(!inkMetrics.has(key)){
+    inkCanvas.font=font;
+    const m=inkCanvas.measureText(sample);
+    const offset=((m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)-(m.fontBoundingBoxAscent-m.fontBoundingBoxDescent))/2;
+    inkMetrics.set(key,Number.isFinite(offset)?Math.max(-4,Math.min(4,offset)):0);
+   }
+   return (inkMetrics.get(key)+(han?parseFloat(css.fontSize)*.05:0))+'px';
+  });
+  spans.forEach((span,i)=>{
+   if(span.style.getPropertyValue('--ink-center-y')!==offsets[i])span.style.setProperty('--ink-center-y',offsets[i]);
   });
  }
  function refresh(){
@@ -62,10 +82,87 @@
    if(typeof decorateWorkbenchIcons==='function')decorateWorkbenchIcons();
   }
  }
+ // A tap can begin and end before the next paint. Only bridge that gap;
+ // held presses use native :active so dragging off or cancelling cannot stick.
+ const motionButton='button:is(.ef-footer-action,.ef-pill-action,.ef-model-tool-button,.settings-tab,.icon-btn)';
+ const motionDisabled=':disabled,[aria-disabled=true]';
+ const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+ const pulses=new Map();
+ let press=null;
+ function clearPulses(){
+   press=null;
+   for(const animation of pulses.values())animation.cancel();
+   pulses.clear();
+ }
+ function finishPress(){press=null;}
+ function canAnimate(button){
+   return button&&active()&&!button.matches(motionDisabled)&&!document.hidden&&
+     !reducedMotion.matches&&root.dataset.uiAnimations!=='false'&&root.dataset.performanceProfile!=='low';
+ }
+ function begin(e){
+   const button=e.target.closest?.(motionButton);
+   press=null;
+   if(!canAnimate(button))return;
+   pulses.get(button)?.cancel();
+   press={button,time:e.timeStamp};
+ }
+ document.addEventListener('pointerdown',e=>{if(e.button===0)begin(e);},true);
+ document.addEventListener('keydown',e=>{
+   if(!e.repeat&&(e.key==='Enter'||e.key===' '))begin(e);
+ },true);
+ document.addEventListener('pointercancel',finishPress,true);
+ // Space activates a native button *after* keyup propagation.
+ function expirePress(){
+   const pending=press;
+   if(pending)setTimeout(()=>{if(press===pending)finishPress();},0);
+ }
+ document.addEventListener('pointerup',expirePress,true);
+ document.addEventListener('keyup',e=>{
+   if(e.key===' '||e.key==='Enter')expirePress();
+ },true);
+ document.addEventListener('click',e=>{
+   const start=press;
+   press=null;
+   if(!start||!e.isTrusted||e.timeStamp-start.time>55||e.target.closest?.(motionButton)!==start.button)return;
+   const button=start.button;
+   const glyph=button.querySelector(':scope>.ef-action-circle,:scope>svg:not(.ef-model-menu-caret)');
+   if(!glyph?.animate||!canAnimate(button))return;
+   const a=glyph.animate([{}, {scale:'.88',opacity:.75,offset:.3}, {}],
+     {duration:160,easing:'cubic-bezier(.2,.7,.3,1)'});
+   a.id='cft-button-tap';
+   pulses.set(button,a);
+   // A business action may disable the button synchronously or while it runs.
+   const guard=new MutationObserver(()=>{if(!canAnimate(button))a.cancel();});
+   guard.observe(button,{attributes:true,attributeFilter:['disabled','aria-disabled']});
+   a.onfinish=a.oncancel=()=>{
+     guard.disconnect();
+     if(pulses.get(button)===a)pulses.delete(button);
+   };
+ },true);
+ window.addEventListener('blur',clearPulses);
+ document.addEventListener('visibilitychange',clearPulses);
+ reducedMotion.addEventListener('change',clearPulses);
+ new MutationObserver(clearPulses).observe(root,{attributes:true,attributeFilter:['data-ui-animations','data-performance-profile','data-theme']});
  let queued=false;function queue(){if(queued)return;queued=true;queueMicrotask(()=>{queued=false;refresh();});}
  new MutationObserver(records=>{if(records.some(r=>[...r.addedNodes].some(n=>n.nodeType===1&&(n.matches?.(actionSelector+',input[type=number]')||n.querySelector?.(actionSelector+',input[type=number]')))))queue();}).observe(document.body,{subtree:true,childList:true});
  new MutationObserver(queue).observe(root,{attributes:true,attributeFilter:['data-theme']});
  document.addEventListener('input',e=>{if(e.target.matches('input[type=number]'))syncNumber(e.target);});
  document.addEventListener('change',e=>{if(e.target.matches('input[type=number]'))queueMicrotask(()=>syncNumber(e.target));});
- document.fonts.ready.then(()=>{inkMetrics.clear();centerInk();});window.CFTEndfieldControls={refresh};refresh();
+ // Updating a count or translation via textContent replaces the old ink span.
+ new MutationObserver(records=>{
+   if(!active())return;
+   const changed=new Set();
+   for(const r of records){
+    if(r.type==='childList'&&![...r.addedNodes].some(n=>n.nodeType===3&&n.textContent.trim()))continue;
+    const node=r.target.nodeType===3?r.target.parentElement:r.target;
+    if(!node?.isConnected||!node.closest('.ef-action-caption'))continue;
+    const label=node.closest(inkLabels);
+    if(label)changed.add(label);
+   }
+   if(changed.size)centerInk(changed);
+ }).observe(document.body,{subtree:true,childList:true,characterData:true});
+ function refreshInk(){inkMetrics.clear();if(active())centerInk();}
+ document.fonts.ready.then(refreshInk);
+ document.fonts.addEventListener('loadingdone',refreshInk);
+ window.CFTEndfieldControls={refresh};refresh();
 })();

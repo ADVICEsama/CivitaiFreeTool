@@ -22,9 +22,13 @@ html[data-endfield=true] #settingsForm .ef-settings-selection{display:block;posi
 html[data-endfield=true] #settingsForm .ef-settings-selection:before{content:'';position:absolute;inset:2px;background:var(--ef-yellow) url('terrain-contours.svg') 25% 40%/600px;clip-path:polygon(8px 0,100% 0,100% calc(100% - 4px),calc(100% - 4px) 100%,0 100%,0 8px)}
 html[data-endfield=true] #settingsForm .ef-settings-selection[hidden]{display:none}
 html[data-endfield=true] #settingsForm .settings-nav.ef-selection-ready .settings-tab.active{background:transparent}
+/* Invert against the moving yellow plate, not the tab's destination. */
+html[data-theme=dark_endfield] #settingsForm .settings-nav.ef-selection-moving .settings-tab{
+  color:#edeeca;mix-blend-mode:difference;transition:none;
+}
 html[data-endfield=true] #settingsForm .settings-nav.ef-selection-ready .settings-tab.active:before{content:none}
 html[data-endfield=true] #settingsForm .settings-tab.active:after{display:none}
-html[data-endfield=true] #settingsForm .settings-tab:hover:not(.active){background:color-mix(in srgb,var(--text) 9%,transparent);color:var(--text)}
+html[data-endfield=true] #settingsForm .settings-tab:hover:not(.active,:disabled,[aria-disabled=true]){background:color-mix(in srgb,var(--text) 9%,transparent);color:var(--text)}
 html[data-endfield=true] #settingsForm .settings-tab:focus-visible{outline:0}
 html[data-endfield=true] #settingsForm .settings-tab:focus-visible:after{content:'';display:block;position:absolute;inset:9px;width:auto;background:none;border:1px solid currentColor;pointer-events:none}
 html[data-endfield=true] #settingsForm .settings-search{order:-1;margin:0 0 12px;gap:12px;flex:none}

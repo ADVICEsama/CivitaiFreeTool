@@ -5,6 +5,8 @@ download_history.json
 user_config.json.bak
 download_tasks.json.bak
 download_history.json.bak
+personal_archive.sqlite3*
+cover_index.json
 
 # ===== 构建产物 =====
 build/

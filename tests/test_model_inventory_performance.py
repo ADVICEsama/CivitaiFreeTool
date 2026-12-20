@@ -6,6 +6,18 @@ from unittest.mock import patch
 import config,webui,model_filters
 
 class ModelInventoryPerformanceTests(unittest.TestCase):
+    def test_inventory_badges_do_not_load_update_history(self):
+        api = webui.Api.__new__(webui.Api)
+        api.model_rows = [{"path": "a.pt"}, {"path": "b.pt"}, {"path": "c.pt"}]
+        api.mm_scan_state = {}
+        api._updates = {"items": {"a.pt": {"has_update": True, "url": "sample",
+            "versions": ["large record"]}, "b.pt": {"other_base": True}},
+            "batches": [{"items": {"c.pt": {"has_update": True}}}]}
+        with patch.object(api, "get_model_updates", side_effect=AssertionError("history read")):
+            rows = json.loads(api.get_scan_rows())
+        self.assertEqual([r["upd"] for r in rows],
+                         [{"has_update": True, "url": "sample"}, {"other_base": True}, None])
+
     def wait(self, api):
         deadline=time.monotonic()+15
         while api.get_scan_state()['running'] and time.monotonic()<deadline:time.sleep(.01)

@@ -1,0 +1,107 @@
+/* Real UI, isolated 415-model inventory. No user configuration, models or API. */
+const assert=require('node:assert/strict');
+const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright');
+const server=require('../scripts/preview_endfield_settings.cjs');
+(async()=>{
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const browser=await chromium.launch();
+ try{
+  const page=await browser.newPage({viewport:{width:1854,height:1061}});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('http://127.0.0.1:'+server.address().port+'/?models=masonry');
+  await page.waitForFunction(()=>window.__ready&&state.models.length);
+  await page.evaluate(()=>{
+   Object.assign(state.cfg,{model_pagination:false,model_toolbar_locked:true,masonry_card_width:140,masonry_info_mode:'fade',masonry_overlay_size:'full'});
+   applyUiAppearance();applyZoom(110);applyModelToolbarLock();
+   const rows=state.models,canvas=document.createElement('canvas');
+   const covers=[180,300,380,500].map((height,i)=>{
+    canvas.width=320;canvas.height=height;
+    const ctx=canvas.getContext('2d');ctx.fillStyle=['#567064','#506577','#996852','#736589'][i];ctx.fillRect(0,0,320,height);
+    ctx.fillStyle='#fff';ctx.font='30px sans-serif';ctx.fillText('CFT / 0'+(i+1),20,48);
+    return canvas.toDataURL('image/jpeg');
+   });
+   state.models=Array.from({length:415},(_,i)=>{
+    const path='D:/Synthetic/'+i+'.safetensors';
+    state.coverCache.set(path,covers[i%4]+'#'+i);mmCoverEdges.set(path,1280);
+    return {...rows[i%rows.length],path,name:'Demo '+i,civitai_name:'Model '+i};
+   });
+   window.galleryStart=performance.now();
+   applyMmFilter();
+  });
+  await page.waitForFunction(()=>document.querySelector('#mmMasonry img.ms-img[src]')?.naturalWidth);
+  const first=await page.evaluate(()=>[Math.round(performance.now()-galleryStart),document.querySelector('#mmMasonry').childElementCount]);
+  assert(first[1]<415,'first thumbnail must not wait for all cards');
+  await page.waitForFunction(()=>document.querySelector('#mmMasonry').dataset.rendering==='false');
+  const visible=()=>page.waitForFunction(()=>{
+    const host=document.querySelector('#mmMasonryViewport').getBoundingClientRect();
+    return [...document.querySelectorAll('#mmMasonry .ms-card[data-model-visible=true]')].some(el=>{
+      const r=el.getBoundingClientRect();
+      return r.bottom>host.top+10&&r.top<host.bottom-10&&el.querySelector('img.ms-img')?.naturalWidth;
+    });
+  });
+  await page.evaluate(()=>{
+   const vp=document.querySelector('#mmMasonryViewport');vp.scrollTop=vp.scrollHeight*.26;
+   window.cardsBefore=[...document.querySelector('#mmMasonry').children];
+  });
+  await visible();
+  for(const view of ['grid','masonry','grid','masonry']){
+   const change=await page.evaluate(view=>{
+    const t=performance.now();mmSetView(view);
+    const root=document.getElementById('mmMasonry');
+    return {same:cardsBefore.every((card,i)=>card===root.children[i]),elapsed:Math.round(performance.now()-t)};
+   },view);
+   assert(change.same,'view switch recreated card nodes');
+   await visible();
+   assert(await page.evaluate(()=>document.querySelector('#mmMasonryViewport').scrollTop>0));
+  }
+  assert(await page.locator('#mmMasonry .ms-img[src]').count()<100,'all cache entries mounted');
+  await page.evaluate(()=>document.querySelector('#mmMasonryViewport').scrollTop=0);
+  for(const [width,height,zoom,theme] of [
+   [1854,1061,110,'dark_endfield'],[690,900,125,'light_endfield'],
+   [520,780,100,'dark_endfield'],[1080,1920,150,'light_endfield'],
+   [2560,820,85,'dark_endfield'],[1854,1061,110,'light_endfield']
+  ]){
+   await page.setViewportSize({width,height});
+   await page.evaluate(({theme,zoom})=>{state.cfg.theme=theme;applyUiAppearance();applyZoom(zoom);},{theme,zoom});
+   await page.waitForTimeout(420);await visible();
+   const geometry=await page.evaluate(()=>{
+    const root=document.getElementById('mmMasonry'),pane=root.getBoundingClientRect(),cols=mmMasonryColumns(root);
+    const boxes=[...root.children].slice(0,cols).map(el=>el.getBoundingClientRect());
+    return {cols,left:boxes[0].left-pane.left,right:pane.right-boxes.at(-1).right,
+     aligned:boxes.every(r=>Math.abs(r.top-boxes[0].top)<2),overflow:root.scrollWidth-root.clientWidth};
+   });
+   console.log(width,height,zoom,geometry);
+   assert(geometry.aligned&&geometry.cols>=2&&geometry.overflow<2);
+   assert(Math.abs(geometry.right-geometry.left)<2,'empty strip on right edge');
+   await page.screenshot({path:'.test_tmp/gallery-'+theme+'-'+width+'.png'});
+  }
+  await page.evaluate(()=>{
+   state.models=state.models.slice(0,61);applyMmFilter();mmSetView('grid');mmSetView('list');mmSetView('masonry');
+  });
+  await page.waitForFunction(()=>document.querySelector('#mmMasonry').dataset.rendering==='false');
+  assert.equal(await page.locator('#mmMasonry .ms-card').count(),61);
+  await page.evaluate(()=>mmSetView('list'));
+  await page.waitForFunction(()=>document.querySelector('#mmTable tbody').dataset.rendering==='false');
+  await page.evaluate(async()=>{
+   // The cover picker calls both refresh hooks. Only the active view owns the observer.
+   await loadThumbs();await loadMasonryThumbs();
+  });
+  await page.waitForFunction(()=>document.querySelector('#mmTable img.thumb[src]')?.naturalWidth);
+  assert(await page.evaluate(()=>mmThumbScope===document.querySelector('#mmTable tbody')));
+  const paused=await page.evaluate(async()=>{
+   const img=document.querySelector('#mmTable img.thumb[src]');
+   img.removeAttribute('src');
+   Object.defineProperty(document,'hidden',{value:true,configurable:true});
+   mmThumbQueue.set(img.dataset.path,true);
+   await mmPumpThumbs();
+   const queued=mmThumbQueue.has(img.dataset.path);
+   delete document.hidden;
+   document.dispatchEvent(new Event('visibilitychange'));
+   return queued;
+  });
+  assert(paused,'minimize discarded pending visible cover');
+  await page.waitForFunction(()=>!mmThumbQueue.size&&document.querySelector('#mmTable img.thumb[data-cover-near=true]')?.naturalWidth);
+  assert.deepEqual(errors,[]);
+  console.log('PASS 415 cards / cached first image [ms,count]',first,'/ deep scroll / interrupted render / both themes');
+ }finally{await browser.close();server.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;server.close();});

@@ -5,9 +5,9 @@ html[data-theme=dark_endfield] body .about-dlg{--about-bg:#282d2d;--about-text:#
 html[data-endfield=true] .about-dlg:before{content:'';position:absolute;z-index:3;left:0;right:0;top:-1px;height:3px;background:var(--ef-band-stripe);pointer-events:none}
 html[data-endfield=true] .about-dlg:after{content:'';position:absolute;left:0;top:3px;width:5px;height:180px;background:linear-gradient(#f954fd 0 33%,var(--ef-yellow) 33% 66%,#00d0fd 66%);pointer-events:none}
 html[data-endfield=true] .about-art{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--about-text) 3%,transparent) 3px 4px)}
-html[data-endfield=true] .about-art:before,html[data-endfield=true] .about-art:after{content:'';position:absolute;top:0;bottom:0;width:38%;max-width:560px;opacity:.12;background:url('terrain-contours.svg') center/760px 760px no-repeat;mask-image:linear-gradient(90deg,#000,transparent);animation:ef-confirm-contour-flow 20s linear infinite alternate}
+html[data-endfield=true] .about-art:before,html[data-endfield=true] .about-art:after{content:'';position:absolute;top:0;bottom:0;width:38%;max-width:560px;opacity:.12;background:url('terrain-contours.svg') center/760px 760px no-repeat;mask-image:linear-gradient(90deg,#000,transparent)}
 html[data-endfield=true] .about-art:before{left:0}
-html[data-endfield=true] .about-art:after{right:0;transform:rotate(180deg);animation-direction:alternate-reverse}
+html[data-endfield=true] .about-art:after{right:0;transform:rotate(180deg)}
 html[data-theme=dark_endfield] .about-art:before,html[data-theme=dark_endfield] .about-art:after{filter:invert(1)}
 html[data-endfield=true] .about-scroll{box-sizing:border-box;width:100%;max-height:inherit;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:0}
 html[data-endfield=true] .about-poster{box-sizing:border-box;position:relative;isolation:isolate;width:min(1280px,100%);min-height:clamp(540px,62vh,620px);margin:0 auto;padding:34px 40px 32px}
@@ -51,6 +51,9 @@ html[data-endfield=true] .about-details>summary::-webkit-details-marker{display:
 html[data-endfield=true] .about-details>summary>span{font-size:14px;transition:transform .12s ease}
 html[data-endfield=true] .about-details[open]>summary>span{transform:rotate(45deg)}
 html[data-endfield=true] .about-details-body{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:28px;padding-top:18px}
+html[data-endfield=true] .about-details-body :is(.about-license-summary,.about-license-text){grid-column:1/-1;max-width:74ch;margin:0;color:var(--about-text);font-size:13px;line-height:1.8;overflow-wrap:anywhere;user-select:text}
+html[data-endfield=true] .about-license-text{border-top:1px solid var(--about-line);padding-top:16px;white-space:pre-wrap}
+html[data-endfield=true] .about-license-text:empty{display:none}
 html[data-endfield=true] .about-dlg .ef-credits{display:grid;grid-template-columns:1fr 1fr;gap:8px 20px;margin:0;padding:0;border:0;font-size:11px;line-height:1.7}
 html[data-endfield=true] .about-credit{display:flex;flex-direction:column;gap:4px;min-width:0;color:var(--about-text)}
 html[data-endfield=true] .about-credit b{font-size:12px}
@@ -101,7 +104,8 @@ html[data-endfield=true] .about-update-status{position:absolute;left:50%;right:a
 /* Size queries use the usable dialog area after application zoom. */
 html[data-endfield=true] body .rename-dialog.about-dlg{
  container:aboutPanel / size; --gutter:clamp(16px,4%,64px);
- height:min(1040px,calc(var(--app-height) - clamp(16px,var(--app-height) * .065,80px)));
+ --poster-height:calc(var(--app-height) / var(--poster-zoom,1));
+ height:min(1040px,calc(var(--poster-height) - clamp(16px,var(--poster-height) * .065,80px)));
  max-height:none;min-height:0;overflow:auto;overscroll-behavior:contain;
 }
 html[data-endfield=true] .about-dlg .about-scroll{flex:1;min-height:0;max-height:none}
@@ -109,7 +113,7 @@ html[data-endfield=true] .about-dlg .about-poster{
  display:grid;grid-template-areas:"head head" "copy art" "caption art";
  grid-template-columns:minmax(0,56fr) minmax(0,44fr);
  grid-template-rows:auto 1fr auto;align-items:center;gap:clamp(14px,3cqh,32px) 3%;
- width:min(1440px,100%);padding:clamp(14px,4cqh,44px) var(--gutter) 16px;
+ width:min(var(--poster-limit,1440px),100%);padding:clamp(14px,4cqh,44px) var(--gutter) 16px;
  min-height:calc(100cqh - 144px);
 }
 html[data-endfield=true] .about-poster-head{grid-area:head;align-items:center;gap:12px}
@@ -121,34 +125,67 @@ html[data-endfield=true] .about-dlg .about-stage{
 html[data-endfield=true] .about-dlg .about-poster-caption{grid-area:caption;inset:auto;margin:0;min-width:0}
 html[data-endfield=true] .about-dlg .about-poster-caption h3{font-size:clamp(22px,min(4.25cqw,6cqh),56px);line-height:1.2}
 html[data-endfield=true] .about-dlg .about-name{font-size:clamp(18px,2.3cqw,32px);padding:6px 10px;box-sizing:border-box}
-html[data-endfield=true] .about-dlg .about-details{width:min(1440px,100%);padding:0 var(--gutter) 12px}
+html[data-endfield=true] .about-dlg .about-details{width:min(var(--poster-limit,1440px),100%);padding:0 var(--gutter) 12px}
 html[data-endfield=true] body .about-dlg .about-update-status{position:static;transform:none;align-self:center;max-height:18cqh;overflow:auto}
 html[data-endfield=true] .about-update-status:empty{display:none}
 html[data-endfield=true] body .rename-dialog.about-dlg .about-actions{
  --about-face-height:clamp(36px,5.5cqh,52px);--about-base-height:calc(var(--about-face-height) + 12px);
  position:static;transform:none;flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
- width:min(1400px,96%);gap:6px;margin:0 auto;padding:8px 0;border-top:1px solid var(--about-line);
+ width:min(calc(var(--poster-limit,1440px) - 40px),96%);gap:6px;margin:0 auto;padding:8px 0;border-top:1px solid var(--about-line);
 }
 html[data-endfield=true] body .rename-dialog.about-dlg .about-action-base>:is(#aboutWebsite,#aboutGithub,#aboutCheckUpdate,#aboutReportBug,#aboutOk).ef-footer-action{
- grid-template-columns:minmax(18px,1fr) auto minmax(18px,1fr);padding:4px 6px!important;
- gap:4px;font-size:clamp(11px,1.25cqw,15px);
+ grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)!important;padding:3px 6px!important;
+ gap:4px;font-size:clamp(12px,1.25cqw,15px);border:1px solid transparent!important;
+ box-shadow:0 2px 3px #0003,inset 0 0 0 1px #ffffff24;
+}
+html[data-endfield=true] body .about-dlg .about-actions .ef-footer-action:is(:hover,:focus-visible):not(:disabled,[aria-disabled=true]){
+ outline-width:1px!important;outline-offset:2px!important;
+}
+html[data-endfield=true] body .about-dlg .about-actions .ef-footer-action>.ef-action-texture{
+ opacity:.15;mask-image:linear-gradient(90deg,transparent 35%,#000 92%);
 }
 html[data-endfield=true] .about-dlg .about-action-base .ef-action-circle{width:clamp(20px,2.3cqw,30px);height:clamp(20px,2.3cqw,30px)}
 
-/* Wide, short workspaces: brand and art on the left, editorial column on the right. */
-@container aboutPanel (min-aspect-ratio: 19/10) and (width >= 740px){
+/* Use the window for the composition: the panel height is capped at 1040px.
+   Use its zoom-adjusted content box only to check available space. */
+@media (min-aspect-ratio:5/3){
+ /* Fit the whole poster, not just the illustration. Never shrink the user's
+    chosen zoom, and let height limit the scale on ultrawide screens. */
+ @supports (zoom:calc(100vw / 855px)){
+  html[data-endfield=true] body .rename-dialog.about-dlg{
+   --poster-zoom:max(1,min(100vw / 855px,100vh / 480px) / var(--ui-zoom-factor,1));
+   zoom:var(--poster-zoom);
+  }
+ }
+ html[data-endfield=true] .about-dlg{--poster-limit:clamp(1020px,210cqh,1920px)}
+@container aboutPanel (width >= 740px) and (height >= 410px){
  html[data-endfield=true] .about-dlg .about-poster{
   grid-template-areas:"head head" "art caption" "art copy";
-  grid-template-columns:minmax(0,40fr) minmax(0,60fr);grid-template-rows:auto auto 1fr;
-  gap:12px 5%;padding-block:14px 8px;min-height:calc(100cqh - 112px);
+  grid-template-columns:minmax(0,40fr) minmax(0,60fr);
+  grid-template-rows:auto minmax(min-content,36fr) minmax(min-content,64fr);
+  gap:clamp(12px,2.7cqh,32px) 5%;padding-block:clamp(14px,3cqh,32px) 8px;
+  min-height:calc(100cqh - 118px);
  }
- html[data-endfield=true] .about-dlg .about-stage{height:clamp(150px,calc(100cqh - 194px),440px)}
- html[data-endfield=true] .about-dlg .about-poster-caption h3{font-size:clamp(24px,min(4cqw,8cqh),54px)}
+ html[data-endfield=true] .about-dlg .about-poster-caption{align-self:end}
+ html[data-endfield=true] .about-dlg .about-poster-copy{align-self:start;padding-top:clamp(8px,2cqh,20px)}
+ html[data-endfield=true] .about-dlg .about-stage{height:clamp(150px,min(34cqw,100cqh - 194px),660px)}
+ html[data-endfield=true] .about-dlg .about-poster-caption h3{font-size:clamp(24px,min(4cqw,8cqh),76px)}
  html[data-endfield=true] .about-dlg .about-eyebrow{display:none}
- html[data-endfield=true] .about-dlg .about-name{font-size:18px;padding-block:4px}
- html[data-endfield=true] .about-dlg .about-slogan{margin:8px 0;font-size:14px;line-height:1.5}
- html[data-endfield=true] .about-dlg .about-author{margin-top:8px}
+ html[data-endfield=true] .about-dlg .about-name{font-size:clamp(18px,min(2.1cqw,4cqh),40px);padding-block:4px}
+ html[data-endfield=true] .about-dlg .about-slogan{margin:clamp(8px,1.7cqh,18px) 0;font-size:clamp(14px,min(1.65cqw,3cqh),26px);line-height:1.5}
+ html[data-endfield=true] .about-dlg .about-author{margin-top:clamp(8px,1.7cqh,18px)}
  html[data-endfield=true] .about-dlg .about-watermark{left:42%;top:12%;max-width:58%}
+}
+@container aboutPanel (width >= 1450px) and (height >= 780px){
+ html[data-endfield=true] .about-dlg .about-wordmark{width:min(34cqh,350px)}
+ html[data-endfield=true] .about-dlg .about-contact{font-size:clamp(13px,1.8cqh,18px)}
+ html[data-endfield=true] .about-dlg .about-signal{height:4cqh;font-size:14px}
+ html[data-endfield=true] .about-dlg .about-poster-caption p{font-size:13px}
+}
+@container aboutPanel (width >= 740px) and (410px <= height < 510px){
+ html[data-endfield=true] .about-dlg .about-poster{grid-template-rows:auto auto 1fr}
+ html[data-endfield=true] .about-dlg .about-poster-copy{padding-top:2.8cqh}
+}
 }
 @container aboutPanel (aspect-ratio < 1/1) or (width < 660px){
  html[data-endfield=true] .about-dlg .about-poster{
@@ -161,14 +198,17 @@ html[data-endfield=true] .about-dlg .about-action-base .ef-action-circle{width:c
  html[data-endfield=true] .about-dlg .about-slogan{margin:12px 0}
  html[data-endfield=true] .about-dlg .about-author{margin-top:12px}
 }
-@container aboutPanel (width < 820px){
+@container aboutPanel (width < 820px) or ((width <= 1100px) and (aspect-ratio < 8/5)){
  html[data-endfield=true] body .rename-dialog.about-dlg .about-actions{
   grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding:4px 0;
  }
  html[data-endfield=true] .about-action-base:last-child{grid-area:1/3/3/4;align-self:center}
 }
+@container aboutPanel (820px <= width <= 1100px) and (1/1 <= aspect-ratio < 8/5){
+ html[data-endfield=true] .about-dlg .about-poster{min-height:calc(100cqh - max(144px,11cqh + 70px))}
+}
 @container aboutPanel (width < 510px){
- html[data-endfield=true] .about-dlg .about-scroll{flex:none;overflow:visible}
+ html[data-endfield=true] .about-dlg .about-scroll{flex:1;overflow:auto}
  html[data-endfield=true] body .rename-dialog.about-dlg .about-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
  html[data-endfield=true] .about-action-base:last-child{grid-area:auto/1/auto/-1}
 }
@@ -178,12 +218,7 @@ html[data-endfield=true] .about-dlg .about-action-base .ef-action-circle{width:c
   grid-template-columns:repeat(5,minmax(0,1fr));gap:0;
  }
  html[data-endfield=true] .about-dlg .about-action-base:last-child{grid-area:auto}
- html[data-endfield=true] .about-dlg .about-action-base{padding-inline:2px}
- html[data-endfield=true] body .rename-dialog.about-dlg .about-action-base>.btn.ef-footer-action{
-  display:flex!important;align-items:center;justify-content:center;
- }
- html[data-endfield=true] .about-dlg .about-action-base .ef-action-caption{flex:0 1 auto;max-width:none}
- html[data-endfield=true] .about-dlg .about-action-base .ef-action-caption~.ef-action-circle{flex:none}
+ html[data-endfield=true] .about-dlg .about-action-base{padding-inline:4px}
  html[data-endfield=true] .about-dlg .about-character-code{display:none}
 }
 @container aboutPanel (width >= 510px) and (height < 410px){
@@ -214,8 +249,7 @@ html[data-endfield=true] .about-dlg .about-action-base .ef-action-circle{width:c
 @container aboutPanel (width < 1050px){
  html[data-endfield=true] body .about-dlg .about-actions .ef-action-stem{display:none!important}
  html[data-endfield=true] body .about-dlg .about-actions .ef-action-circle{width:22px;height:22px}
- html[data-endfield=true] body .about-dlg .about-actions .ef-action-caption{grid-column:1/3;justify-self:center}
 }
-@container aboutPanel (width < 600px) and (width >= 510px) and (height < 510px){
+@container aboutPanel (width < 640px) and (width >= 510px) and (height < 510px){
  html[data-endfield=true] body .about-dlg .about-actions .ef-action-circle{display:none!important}
 }

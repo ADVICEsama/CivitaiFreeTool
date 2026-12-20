@@ -313,6 +313,19 @@ def _single_instance():
         return False
 
 
+def _webview_gpu_arguments(extra, disable_gpu):
+    """Keep compositing accelerated, but avoid WebView2 cold GPU raster stalls."""
+    parts = [arg for arg in extra.split() if arg != "--disable-gpu"]
+    if disable_gpu:
+        parts.append("--disable-gpu")
+    elif not any(arg in parts for arg in (
+        "--enable-gpu-rasterization", "--disable-gpu-rasterization",
+        "--force-gpu-rasterization",
+    )):
+        parts.append("--disable-gpu-rasterization")
+    return " ".join(parts)
+
+
 def _webview_storage_path():
     """WebView2 用户数据目录：每次启动用独立目录（%LOCALAPPDATA%\\CivitaiFreeToolWeb\\wv2\\<pid>）。
 
@@ -605,6 +618,11 @@ def main():
 
     BASE_DIR = _app_dir()
     INDEX = os.path.join(BASE_DIR, "web", "index.html")
+    if posix_compat.IS_WINDOWS:
+        # An ordinary path makes pywebview start a second HTTP server. Its
+        # page is mistaken for browser mode and races the native JS bridge.
+        from pathlib import Path
+        INDEX = Path(INDEX).resolve().as_uri()
 
     def set_window_icon():
         """设置窗口标题栏图标（WinForms 原生方式，失败静默）"""
@@ -682,26 +700,16 @@ def main():
         _check_qt_backend()
     else:
         start_kwargs["gui"] = "edgechromium"
-        # WebView2 GPU 策略：**默认开启 GPU 加速**。
-        # 曾（v2.1.12）无条件传 --disable-gpu 规避偶发建窗卡死，但软件渲染会让
-        # WebGL 氛围背景（web/shader.js，全屏动画）跑满 CPU —— 用户实测 9950X3D 全核拉高、迅速升温，
-        # 最小化就恢复。所以改为默认不禁用；真遇到卡死可在设置里开「禁用 GPU 加速」或设环境变量
-        # CFT_WV_DISABLE_GPU=1（也会顺手清掉历史遗留的 --disable-gpu）。
-        try:
-            import config as _cfgmod
-            _c = _cfgmod.load()
-            disable_gpu = bool(_c.get("webview_disable_gpu")) or os.environ.get("CFT_WV_DISABLE_GPU") == "1"
-        except Exception:
-            disable_gpu = os.environ.get("CFT_WV_DISABLE_GPU") == "1"
+        # 仅让页面栅格化走 CPU，避免首次绘制卡片和各页时长时间等帧。
+        # 不关闭 GPU 合成；完整软件模式仍只由设置或用户环境变量启用。
+        disable_gpu = bool(api.cfg.get("webview_disable_gpu")) or os.environ.get("CFT_WV_DISABLE_GPU") == "1"
         try:
             extra = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "").strip()
-            parts = [a for a in extra.split() if a != "--disable-gpu"]
+            new_extra = _webview_gpu_arguments(extra, disable_gpu)
             if disable_gpu:
-                parts.append("--disable-gpu")
                 _startup_log("webview: --disable-gpu (software rendering, per settings/env)")
-            elif "--disable-gpu" in extra:
-                _startup_log("webview: removed stale --disable-gpu (GPU acceleration ON)")
-            new_extra = " ".join(dict.fromkeys(parts)).strip()
+            elif "--disable-gpu-rasterization" in new_extra:
+                _startup_log("webview: CPU rasterization, GPU compositing allowed")
             if new_extra:
                 os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = new_extra
             elif "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS" in os.environ:
@@ -793,6 +801,10 @@ def verify_bundle(output_path):
         report['tls_context_initialized'] = True
         report['tls_verify_required'] = True
         from webui import APP_VERSION
+        license_data = (root / 'LICENSE').read_bytes()
+        if not license_data.decode('utf-8').startswith('CivitaiFreeTool 个人非商业使用许可协议 2.0'):
+            raise RuntimeError('Missing or incorrect CFT license')
+        report['license_sha256'] = hashlib.sha256(license_data).hexdigest()
         required = ('index.html', 'app.js', 'workflow.js', 'workflow-graph.js',
                     'workflow-atlas.js', 'workflow-atlas.css', 'terrain-map.js')
         for name in required:

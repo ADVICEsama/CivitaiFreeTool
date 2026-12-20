@@ -23,9 +23,15 @@ def plain(value,limit=600,paragraphs=False):
 
 def model_url(detail):
     info=detail.get('info') or {};url=info.get('url') or '';mid=info.get('modelId') or info.get('id')
-    if str(mid or '').isdigit():return 'https://civitai.com/models/'+str(mid)
-    parts=urlsplit(str(url))
-    return str(url) if parts.scheme=='https' and parts.hostname in ('civitai.com','civitai.red','www.civitai.com') and re.match(r'^/models/\d+',parts.path) else ''
+    if re.fullmatch('[0-9]{1,20}',str(mid or '')):return 'https://civitai.com/models/'+str(mid)
+    try:
+        parts=urlsplit(str(url))
+    except ValueError:
+        return ''
+    match = re.match(r'^/models/([0-9]{1,20})(?:/|$)', parts.path)
+    if parts.scheme=='https' and parts.hostname in ('civitai.com','civitai.red','www.civitai.com') and match:
+        return 'https://civitai.com/models/'+match[1]
+    return ''
 
 def text_clusters(value):
     """Keep emoji modifiers, keycaps, flags and ZWJ sequences together when wrapping."""
@@ -96,12 +102,7 @@ def wrap_text(value,width,measure):
     return lines or ['']
 
 
-def render(detail,cover=None,theme='dark',labels=None,previews=None,font_config=None):
-    labels=labels or {};info=detail.get('info') or {};version=info.get('version') or {};version=version if isinstance(version,dict) else {'name':str(version)}
-    creator=info.get('creator') or '';creator=creator.get('username','') if isinstance(creator,dict) else str(creator)
-    bg,fg,muted=('#eef0e8','#252e29','#536052') if theme=='light' else ('#242a29','#eff1e8','#b4bfb3')
-    image=Image.new('RGB',(1200,600),bg);d=ImageDraw.Draw(image)
-    base=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))/'web/fonts'
+def drawing_tools(d, base, font_config):
     font_cache={};font_config=font_config or {}
     def runs(value):
         result=[]
@@ -148,6 +149,16 @@ def render(detail,cover=None,theme='dark',labels=None,previews=None,font_config=
         if clipped:lines[-1]=clip(lines[-1]+'…',width,size,bold)
         for line in lines:text(line,x,y+size,size,color,bold);y+=int(size*1.4)
         return y
+    return text, measure, bounds, clip, block
+
+
+def render(detail,cover=None,theme='dark',labels=None,previews=None,font_config=None):
+    labels=labels or {};info=detail.get('info') or {};version=info.get('version') or {};version=version if isinstance(version,dict) else {'name':str(version)}
+    creator=info.get('creator') or '';creator=creator.get('username','') if isinstance(creator,dict) else str(creator)
+    bg,fg,muted=('#eef0e8','#252e29','#536052') if theme=='light' else ('#242a29','#eff1e8','#b4bfb3')
+    image=Image.new('RGB',(1200,600),bg);d=ImageDraw.Draw(image)
+    base=Path(getattr(sys,'_MEIPASS',Path(__file__).resolve().parent))/'web/fonts'
+    text, measure, bounds, clip, block = drawing_tools(d, base, font_config)
     # Constant-opacity contours, not a gradient; only the information panel is textured.
     texture=Image.open(base.parent/'model-share-contours.png').convert('RGBA')
     texture.putalpha(texture.getchannel('A').point(lambda a:round(a*.13)))

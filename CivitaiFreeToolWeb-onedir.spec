@@ -20,7 +20,7 @@ a = Analysis(
     ['main_web.py'],
     pathex=[],
     binaries=[],
-    datas=[('web', 'web')] + extra_data,
+    datas=[('web', 'web'), ('LICENSE', '.')] + extra_data,
     hiddenimports=['clr', 'pystray._win32'],
     hookspath=[],
     hooksconfig={},
@@ -29,6 +29,8 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+if not {'model_share', 'qrcode', 'qrcode.main'} <= {entry[0] for entry in a.pure}:
+    raise SystemExit('Model card sharing modules missing. Install requirements.txt in the build environment.')
 pyz = PYZ(a.pure)
 
 exe = EXE(

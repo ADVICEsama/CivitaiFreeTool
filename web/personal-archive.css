@@ -1,0 +1,25 @@
+.personal-archive{container-type:inline-size;border-block-start:1px solid var(--border);padding:14px 0;margin-block:10px;color:var(--text)}
+.personal-archive summary{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700;cursor:pointer;list-style:none;overflow-wrap:anywhere}
+.personal-archive summary .ic{flex:none;width:20px;height:20px}
+.personal-archive summary::after{content:"";width:9px;height:9px;flex:none;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-inline: auto 6px}
+.personal-archive[open] summary::after{transform:rotate(225deg)}
+.personal-archive [role=status]{font-size:14px;line-height:1.5;overflow-wrap:anywhere;margin:12px 0}
+.personal-archive .archive-error{border-inline-start:4px solid var(--ef-yellow);padding-inline-start:10px;font-weight:bold}
+.personal-archive fieldset{min-width:0;padding:0;border:0;margin:0}
+.archive-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.archive-grid>label,.archive-grid legend{font-size:15px;font-weight:600;min-width:0;overflow-wrap:anywhere}
+.archive-grid legend{padding:0}
+.archive-grid .archive-notes{grid-column:1/-1}
+.archive-grid .input{display:block;width:100%;min-width:0;box-sizing:border-box;margin-top:6px;font-size:15px;line-height:1.5}
+.archive-grid textarea.input{min-height:92px;height:6.5em;resize:vertical}
+.archive-grid fieldset{display:flex;flex-wrap:wrap;gap:4px}
+.archive-grid fieldset label{position:relative;cursor:pointer}
+.archive-grid fieldset input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.archive-grid fieldset span{display:grid;place-items:center;min-width:36px;height:36px;border:1px solid var(--border)}
+.archive-grid fieldset :checked+span{background:var(--ef-yellow);color:#191c17;font-weight:800}
+.personal-archive :is(summary,button,.input):focus-visible,.archive-grid fieldset :focus-visible+span{outline:2px solid currentColor;outline-offset:2px}
+.archive-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end;margin-top:16px}
+.archive-actions [role=status]{flex:1 1 240px;margin:0}
+.archive-actions code{margin-inline-end:auto;font-size:13px;overflow-wrap:anywhere}
+.archive-actions .btn{max-width:100%;min-width:0;white-space:normal;overflow-wrap:anywhere}
+@container(max-width:620px){.archive-grid{grid-template-columns:minmax(0,1fr)}}

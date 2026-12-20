@@ -5,15 +5,35 @@ window.CftWorkflowGraph=(()=>{
  const cityGeometryCache=new Map(),flowDots=[],flatOffsets=new Map();
  const citySurface=document.createElement('canvas');citySurface.dataset.workflowCitySurface='true';const cityContext=citySurface.getContext('2d');
  const viewport=q('#wfGraphViewport'),canvas=q('#wfGraphCanvas');
- let full=true,result=null,nodes=[],edges=[],world=[],elements=[],wires=[],associations=[],plate=null,selected=-1,drag=null,bounds=null,dirty=true,layoutKey='',svg,buildings=[],cityRegionKey='',cityPaintKey='',graphFrameKey='',lastCameraKey='',cameraChangedAt=0,qualityTimer=0,hovered=-1,overview=false,pendingFocus=false,spaceHeld=false,leftAction='pan',flatRevision=0,flat=false,flatView={cx:0,cy:0,scale:2,ready:false};
+ let full=true,result=null,nodes=[],edges=[],world=[],elements=[],wires=[],associations=[],plate=null,selected=-1,drag=null,bounds=null,dirty=true,layoutKey='',svg,buildings=[],cityRegionKey='',cityPaintKey='',graphFrameKey='',lastCameraKey='',cameraChangedAt=0,qualityTimer=0,hovered=-1,overview=false,pendingFocus=false,spaceHeld=false,leftAction='pan',flatRevision=0,flat=true,flatView={cx:0,cy:0,scale:2,ready:false};
  try{const value=localStorage.getItem('cft-workflow-view');if(value)full=value==='full';}catch(_){}
  function el(tag,attrs={},text){const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text!=null)e.textContent=text;return e;}
  function invalidate(){bounds=null;dirty=true;graphFrameKey='';window.CFTEndfield?.redraw();}
  function mode(value){endDrag();full=!!value;q('#wfGraphSection').hidden=!full;for(const [id,on] of [['wfSimple',!full],['wfFull',full]]){const b=q('#'+id);b.classList.remove('btn-primary');b.setAttribute('aria-pressed',String(on));b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;}q('.wf-view-switch').dataset.view=full?'full':'simple';try{localStorage.setItem('cft-workflow-view',full?'full':'simple');}catch(_){}window.CFTWorkflowAtlas?.setMode(full);invalidate();syncFlow();}
  q('#wfSimple').onclick=()=>mode(false);q('#wfFull').onclick=()=>mode(true);
  q('.wf-view-switch').addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();mode(e.key==='ArrowRight'||e.key==='End');q(full?'#wfFull':'#wfSimple').focus();});
- function fit(){if(flat){const xs=world.map((n,i)=>n.x+(flatOffsets.get(i)?.[0]||0)),ys=world.map((n,i)=>n.y+(flatOffsets.get(i)?.[1]||0));flatView.cx=(Math.min(...xs)+Math.max(...xs))/2;flatView.cy=(Math.min(...ys)+Math.max(...ys))/2;flatView.scale=Math.max(.2,Math.min(3,(bounds.width-220)/Math.max(1,Math.max(...xs)-Math.min(...xs)),(bounds.height-100)/Math.max(1,Math.max(...ys)-Math.min(...ys))));graphFrameKey='';window.CFTEndfield?.redraw();return;}pendingFocus=false;overview=true;dirty=true;layoutKey='';window.CFTEndfield?.moveWorkflow({fit:true});invalidate();}
- function zoom(factor){if(flat){flatView.scale=Math.max(.2,Math.min(5,flatView.scale*factor));graphFrameKey='';window.CFTEndfield?.redraw();}else window.CFTEndfield?.moveWorkflow({factor});}
+ function fitPlan(rect){
+  if(!rect||!world.length)return;
+  const xs=world.map((n,i)=>n.x+(flatOffsets.get(i)?.[0]||0));
+  const ys=world.map((n,i)=>n.y+(flatOffsets.get(i)?.[1]||0));
+  const dx=Math.max(1,Math.max(...xs)-Math.min(...xs));
+  const dy=Math.max(1,Math.max(...ys)-Math.min(...ys));
+  // Measure the side panels, not the window: the detail column is wider
+  // than the prompt column, and stacked panels reserve no horizontal space.
+  const reserve=selector=>{
+   const el=q(selector);
+   if(!el||el.hidden||getComputedStyle(el).position!=='absolute')return 12;
+   return 12+el.getBoundingClientRect().width;
+  };
+  const left=reserve('.wf-atlas-left'),right=reserve('.wf-atlas-right');
+  const room=Math.max(120,rect.width-left-right);
+  const label=Math.min(188,Math.max(68,...nodes.map(n=>String(n.title||n.type||'').length*12+16)));
+  const scale=Math.max(.2,Math.min(3,(room-label-24)/dx,(rect.height-128)/dy));
+  flatView={cx:(Math.min(...xs)+Math.max(...xs))/2+((label+right-left)/2+10)/scale,
+            cy:(Math.min(...ys)+Math.max(...ys))/2-22/scale,scale,ready:true,autoFit:true};
+ }
+ function fit(){if(flat){fitPlan(bounds);graphFrameKey='';window.CFTEndfield?.redraw();return;}pendingFocus=false;overview=true;dirty=true;layoutKey='';window.CFTEndfield?.moveWorkflow({fit:true});invalidate();}
+ function zoom(factor){if(flat){flatView.autoFit=false;flatView.scale=Math.max(.2,Math.min(5,flatView.scale*factor));graphFrameKey='';window.CFTEndfield?.redraw();}else window.CFTEndfield?.moveWorkflow({factor});}
  q('#wfGraphFit').onclick=fit;q('#wfGraphPlus').onclick=()=>zoom(1.2);q('#wfGraphMinus').onclick=()=>zoom(1/1.2);
  viewport.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)return;e.preventDefault();zoom(Math.exp(-Math.max(-120,Math.min(120,e.deltaY))*.002));},{passive:false});
  function endDrag(){if(!drag)return;const id=drag.id;drag=null;viewport.classList.remove('dragging','rotating');canvas.dataset.dragging='false';canvas.dataset.gesture='none';if(viewport.hasPointerCapture(id))viewport.releasePointerCapture(id);window.CFTEndfield?.holdWorkflow(false);}
@@ -23,6 +43,7 @@ window.CftWorkflowGraph=(()=>{
   if(kind==='select')return;drag={id:e.pointerId,x:e.clientX,y:e.clientY,kind,node:index,moved:false};viewport.setPointerCapture(e.pointerId);viewport.classList.add(kind==='rotate'?'rotating':'dragging');canvas.dataset.dragging='true';canvas.dataset.gesture=kind;window.CFTEndfield?.holdWorkflow(true);e.preventDefault();
  });
  viewport.addEventListener('pointermove',e=>{if(!drag)return;if(e.pointerId!==drag.id)return;if(!(e.buttons&1)){endDrag();return;}const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(!drag.moved&&Math.hypot(dx,dy)<4)return;drag.moved=true;
+  if(flat)flatView.autoFit=false;
   if(drag.kind==='node'){const previous=flatOffsets.get(drag.node)||[0,0];flatOffsets.set(drag.node,[previous[0]+dx/flatView.scale,previous[1]+dy/flatView.scale]);flatRevision++;graphFrameKey='';window.CFTEndfield?.redraw();}
   else if(flat){flatView.cx-=dx/flatView.scale;flatView.cy-=dy/flatView.scale;graphFrameKey='';window.CFTEndfield?.redraw();}
   else window.CFTEndfield?.moveWorkflow(drag.kind==='rotate'?{rotate:dx*.35,tilt:-dy*.2}:{dx,dy});drag.x=e.clientX;drag.y=e.clientY;
@@ -69,6 +90,22 @@ window.CftWorkflowGraph=(()=>{
  }
  function nodePositions(){const depth=nodes.map(()=>0);for(let pass=0;pass<Math.min(20,nodes.length);pass++)for(const e of edges)if(e.a!==e.b)depth[e.b]=Math.min(20,Math.max(depth[e.b],depth[e.a]+1));const cols={};return nodes.map((n,i)=>{if(Array.isArray(n.position)&&n.position.length>=2&&n.position.slice(0,2).every(v=>Number.isFinite(v)&&Math.abs(v)<100000))return n.position.slice(0,2);const col=depth[i],row=cols[col]||0;cols[col]=row+1;return [col*320,row*260];});}
  function layout(frame,rect){canvas.dataset.layoutRuns=String((Number(canvas.dataset.layoutRuns)||0)+1);const raw=nodePositions(),minX=Math.min(...raw.map(p=>p[0])),maxX=Math.max(...raw.map(p=>p[0])),minY=Math.min(...raw.map(p=>p[1])),maxY=Math.max(...raw.map(p=>p[1])),angle=-.38;
+  if(flat){
+   // Coordinates stay independent of viewport and camera. Preserve user pan
+   // and node offsets across resize and projection changes.
+   world=raw.map(([x,y])=>({x:x*.24,y:y*.24,z:0,h:0}));
+   if((!flatView.ready||flatView.autoFit)&&world.length){
+    fitPlan(rect);
+    if(world.length>12){
+     flatView.autoFit=false;flatView.scale=2;
+     const n=world[selected]||world[0];
+     flatView.cx=n.x+36;flatView.cy=n.y;
+    }
+   }
+   canvas.dataset.layoutOrigin=nodes.every(n=>Array.isArray(n.position))?'original':'fallback';
+   svg.classList.toggle('dense',nodes.length>12);graphFrameKey='';dirty=false;
+   return;
+  }
   const points=raw.map(p=>{const x=p[0]-(minX+maxX)/2,y=p[1]-(minY+maxY)/2;return[x*Math.cos(angle)-y*Math.sin(angle),x*Math.sin(angle)+y*Math.cos(angle)];});
   const wide=innerWidth>900,left=wide?(innerWidth>1100?242:208):20,right=left,area={x:rect.left+left,y:rect.top+65,w:Math.max(100,rect.width-left-right),h:Math.max(160,rect.height-90)};
   let cx=frame.station.x,cy=frame.station.y,unit=.35;const height=nodes.length>12?35:48;
@@ -94,7 +131,7 @@ window.CftWorkflowGraph=(()=>{
    }
    world.forEach((n,i)=>{for(let k=0;k<6;k++){const o=frame.reference(n.x,n.y,n.z+n.h),u=frame.reference(n.x+1,n.y,n.z+n.h),v=frame.reference(n.x,n.y+1,n.z+n.h),ux=u[0]-o[0],uy=u[1]-o[1],vx=v[0]-o[0],vy=v[1]-o[1],det=ux*vy-uy*vx;if(Math.abs(det)<.001)break;const dx=spread[i][0]-o[0],dy=spread[i][1]-o[1];n.x+=(dx*vy-dy*vx)/det;n.y+=(dy*ux-dx*uy)/det;}n.adjustment=Math.hypot(spread[i][0]-preferred[i][0],spread[i][1]-preferred[i][1]);});
   }
-  if(flat&&!flatView.ready&&world.length){const n=world[selected]||world[0];flatView={cx:n.x,cy:n.y,scale:2,ready:true};}
+
   cityGeometryCache.clear();graphFrameKey='';buildCity(frame);canvas.dataset.layoutOrigin=nodes.every(n=>Array.isArray(n.position))?(nodes.length>12?'original-expanded':'original'):'fallback';svg.classList.toggle('dense',nodes.length>12);dirty=false;
  }
  function cityRegion(frame){const extent=Math.ceil(Math.max(550,Math.min(1800,650*2.2/frame.zoom))/200)*200+200,cx=Math.floor(frame.cameraX/200)*200,cy=Math.floor(frame.cameraY/200)*200;const step=frame.zoom>=2?9:frame.zoom>=1.45?14:frame.zoom>=1.05?22:32;return {cx,cy,extent,step,key:[cx,cy,extent,step].join(',')};}
@@ -157,7 +194,7 @@ window.CftWorkflowGraph=(()=>{
   ctx.globalCompositeOperation='destination-in';const vertical=ctx.createLinearGradient(0,clipTop,0,bounds.bottom);vertical.addColorStop(0,'transparent');vertical.addColorStop(Math.min(.2,35/Math.max(1,clipHeight)),'#000');vertical.addColorStop(.92,'#000');vertical.addColorStop(1,'transparent');ctx.fillStyle=vertical;ctx.fillRect(bounds.left,clipTop,bounds.width,clipHeight);
   ctx.restore();ctx.globalCompositeOperation='source-over';cityPaintKey=key;canvas.dataset.cityPaintMs=(performance.now()-started).toFixed(1);composite();
  }
- function focus(index){if(flat&&world[index]){flatView.cx=world[index].x+(flatOffsets.get(index)?.[0]||0);flatView.cy=world[index].y+(flatOffsets.get(index)?.[1]||0);graphFrameKey='';window.CFTEndfield?.redraw();return;}const e=elements[index];if(!e||!bounds)return;const x=Number(e.group.dataset.tipX),y=Number(e.group.dataset.tipY);if(!Number.isFinite(x+y))return;window.CFTEndfield?.moveWorkflow({dx:bounds.width/2-x,dy:Math.max(100,bounds.height/2)-y});}
+ function focus(index){if(flat&&world[index]){flatView.autoFit=false;flatView.cx=world[index].x+(flatOffsets.get(index)?.[0]||0);flatView.cy=world[index].y+(flatOffsets.get(index)?.[1]||0);graphFrameKey='';window.CFTEndfield?.redraw();return;}const e=elements[index];if(!e||!bounds)return;const x=Number(e.group.dataset.tipX),y=Number(e.group.dataset.tipY);if(!Number.isFinite(x+y))return;window.CFTEndfield?.moveWorkflow({dx:bounds.width/2-x,dy:Math.max(100,bounds.height/2)-y});}
  function promptIndex(kind){const text=kind==='positive'?(result.positive||result.pos_prompt):(result.negative||result.neg_prompt);return nodes.findIndex(n=>n._kind===kind||text&&(n.parameters||[]).some(p=>typeof p.value==='string'&&p.value.length>3&&text.includes(p.value)));}
  function paintTerrain(frame){if(!full||!result||!svg||q('#wfGraphSection').hidden)return;
   if(!bounds){bounds=viewport.getBoundingClientRect();}if(!bounds.width||!bounds.height)return;const key=[bounds.width,bounds.height,innerWidth].join(',');if(dirty||key!==layoutKey){layout(frame,bounds);layoutKey=key;svg.setAttribute('viewBox',`0 0 ${bounds.width} ${bounds.height}`);}
@@ -187,7 +224,15 @@ window.CftWorkflowGraph=(()=>{
   if(pendingFocus&&frame.reveal>=1){pendingFocus=false;if(nodes.length>12)focus(selected);}
 
  }
- function setFlat(value){endDrag();flat=!!value;if(flat&&!flatView.ready&&world.length){const n=world[selected]||world[0];flatView={cx:n.x,cy:n.y,scale:2,ready:true};}canvas.dataset.projection=flat?'2d':'3d';svg?.classList.toggle('wf-flat-scene',flat);q('.wf-atlas-stage')?.classList.toggle('wf-is-flat',flat);const label=q('#wfProjectionToggle .wf-projection-caption');if(label)label.textContent=flat?'回到 3D 沙盘':'回到 2D 视图';q('#wfProjectionToggle')?.setAttribute('aria-pressed',String(flat));for(const id of ['wfRotateLeft','wfRotateRight','wfTiltUp','wfTiltDown'])if(q('#'+id))q('#'+id).disabled=flat;setLeftAction(leftAction);graphFrameKey='';window.dispatchEvent(new CustomEvent('cft:workflow-view',{detail:{active:full&&!!result&&!flat}}));window.CFTEndfield?.redraw();}
+ function setFlat(value){endDrag();
+  if(flat!==!!value){
+   flat=!!value;dirty=true;layoutKey='';
+   if(flat&&world[selected]&&flatView.ready){
+    const [x,y]=nodePositions()[selected],off=flatOffsets.get(selected)||[0,0];
+    flatView.autoFit=false;flatView.cx=x*.24+off[0]+36;flatView.cy=y*.24+off[1];
+   }
+  }
+  canvas.dataset.projection=flat?'2d':'3d';svg?.classList.toggle('wf-flat-scene',flat);q('.wf-atlas-stage')?.classList.toggle('wf-is-flat',flat);const label=q('#wfProjectionToggle .wf-projection-caption');if(label)label.textContent=flat?'回到 3D 沙盘':'回到 2D 视图';q('#wfProjectionToggle')?.setAttribute('aria-pressed',String(flat));for(const id of ['wfRotateLeft','wfRotateRight','wfTiltUp','wfTiltDown'])if(q('#'+id))q('#'+id).disabled=flat;setLeftAction(leftAction);graphFrameKey='';window.dispatchEvent(new CustomEvent('cft:workflow-view',{detail:{active:full&&!!result&&!flat}}));window.CFTEndfield?.redraw();}
  function setLeftAction(value){if(['pan','rotate','select'].includes(value))leftAction=value;endDrag();canvas.dataset.leftAction=leftAction;viewport.dataset.leftAction=leftAction;for(const [id,action] of [['wfActionPan','pan'],['wfActionRotate','rotate'],['wfActionSelect','select']]){const b=q('#'+id);if(b){b.setAttribute('aria-pressed',String(leftAction===action));b.disabled=flat&&action==='rotate';}}viewport.title=flat?'拖动卡片可调整节点位置（仅当前会话，不写回图片）；空白处拖动平移；滚轮缩放':'左键默认'+({pan:'拖动',rotate:'旋转',select:'选择'}[leftAction])+'；空格 + 左键旋转镜头；滚轮缩放';}
  function syncFlow(){if(!svg)return;const pause=document.hidden||(window.CFTMotion?.activity?.()||'foreground')!=='foreground'||!full||!q('#page-workflow').classList.contains('active')||(window.CFTMotion?.reduced()||matchMedia('(prefers-reduced-motion:reduce)').matches)||document.documentElement.dataset.efMotion==='false';pause?svg.pauseAnimations():svg.unpauseAnimations();}
  window.addEventListener('cft:activity-changed',syncFlow);document.addEventListener('visibilitychange',syncFlow);window.addEventListener('cft:page-changed',syncFlow);window.addEventListener('cft:config-saved',syncFlow);matchMedia('(prefers-reduced-motion:reduce)').addEventListener('change',syncFlow);

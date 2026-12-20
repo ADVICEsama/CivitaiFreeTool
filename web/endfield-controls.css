@@ -14,8 +14,6 @@ html[data-endfield=true] .ef-number-stepper>input[type=number]:hover:not(:focus)
 .ef-number-step:disabled{opacity:.35;cursor:default}.ef-number-stepper:focus-within{outline:2px solid var(--ef-yellow);outline-offset:2px}
 html[data-endfield=true] body :is(#settingsActions,.font-picker-footer,.font-action-base,.about-action-base,.rd-actions,.settings-exit-base,.ms-footer,.ob-actions,.ob-actions2,.upd-footer,.model-style-actions)>.ef-footer-action{position:relative;isolation:isolate;display:inline-grid!important;grid-template-columns:auto 22px;align-items:center;justify-content:center;gap:10px;height:36px;min-height:36px;padding:3px 12px!important;border:1px solid #bfc3bb!important;border-radius:28px!important;clip-path:none;line-height:1.25;background:var(--ef-secondary-bg)!important;color:var(--ef-secondary-text)!important;box-shadow:inset 0 0 0 1px #ffffff38;outline:0}
 .ef-action-caption{position:relative;z-index:1;min-width:0;display:block;text-align:center;line-height:1.25;transform:translateY(.5px)}
-/* Decoration is atomic: never transition from an old modal's dark fill into this light pill. */
-html[data-endfield=true] body .ef-footer-action{transition:transform .14s ease,filter .14s ease}
 .ef-action-circle{position:relative;z-index:1;display:grid;place-items:center;width:22px;height:22px;box-sizing:border-box;background:none;color:#53594e;border:0;border-radius:50%;box-shadow:none}
 .ef-action-circle>svg{display:block;width:100%;height:100%;overflow:visible}
 .ef-action-stem,.ef-action-texture{display:none}
@@ -28,8 +26,6 @@ html[data-endfield=true] body :is(#settingsActions,.font-picker-footer,.font-act
 .ef-action-stem svg{display:block;width:100%;height:8px;fill:currentColor;stroke:currentColor;stroke-width:.75}
 :is(.ef-action-primary,.ef-action-secondary)>.ef-action-texture{display:block;position:absolute;inset:0;z-index:0;border-radius:inherit;background:url('button-contours.svg') right center/180px 50px no-repeat;opacity:.28;pointer-events:none}
 .ef-action-secondary>.ef-action-texture{opacity:.17;filter:var(--ef-secondary-texture-filter)}
-html[data-endfield=true] body :is(#settingsActions,.font-picker-footer,.font-action-base,.about-action-base,.rd-actions,.settings-exit-base,.ms-footer,.ob-actions,.ob-actions2,.upd-footer,.model-style-actions)>.ef-footer-action:focus-visible{outline:2px solid var(--ef-yellow);outline-offset:3px}
-html[data-endfield=true] body :is(#settingsActions,.font-picker-footer,.font-action-base,.about-action-base,.rd-actions,.settings-exit-base,.ms-footer,.ob-actions,.ob-actions2,.upd-footer,.model-style-actions)>.ef-action-primary:focus-visible{outline-color:var(--text)}
 html[data-endfield=true] body :is(#settingsActions,.font-picker-footer,.font-action-base,.about-action-base,.rd-actions,.settings-exit-base,.ms-footer,.ob-actions,.ob-actions2,.upd-footer,.model-style-actions)>.ef-footer-action:disabled{opacity:.45;filter:grayscale(.6);cursor:not-allowed}
 html[data-endfield=true] #settingsActions>.ef-footer-action{font-size:13px}
 /* Every secondary footer action uses the same finished capsule, not just Cancel. */
@@ -76,8 +72,6 @@ html[data-theme=light_endfield] .ef-number-stepper>.ef-number-step:hover:not(:di
 /* Shared capsule contract: caption centered on the whole button, balanced sides.
    Applied to every existing and dynamically created footer action. */
 html[data-endfield=true] .ef-footer-action>.ef-action-circle{justify-self:end}
-html[data-endfield=true] body .ef-footer-action:hover:not(:disabled){outline:2px solid var(--ef-yellow)!important;outline-offset:2px!important}
-html[data-endfield=true] body :is(#settingsActions,.font-picker-footer,.rd-actions,.ms-footer,.ob-actions,.ob-actions2,.upd-footer,.model-style-actions):has(.ef-footer-action:hover) .ef-footer-action:focus-visible:not(:hover){outline:none!important}
 
 /* Original Bold fonts used at every default UI weight; custom stacks still win. */
 @font-face{font-family:'CFT LINE Latin';src:url('fonts/LINESeedSans_Bd.otf') format('opentype');font-weight:100 900;font-style:normal;font-display:swap;unicode-range:U+0000-024F,U+1E00-1EFF,U+FF10-FF19}

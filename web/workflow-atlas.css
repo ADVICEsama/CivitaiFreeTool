@@ -220,12 +220,12 @@ html[data-theme=light_endfield] #page-workflow .wf-city-scene .wf-survey-label{f
 html[data-theme=light_endfield] #page-workflow .wf-city-scene .wf-survey-id{fill:#3a503c;opacity:1}
 html[data-theme=light_endfield] #page-workflow .wf-atlas-stage :is(.wf-prompt,.wf-detail-section){background:#f5f8f0f7;color:#233425;border-color:#82907c}
 html[data-theme=light_endfield] #page-workflow .wf-city-scene .wf-survey-stem{stroke:#516345;opacity:.8}
-#page-workflow .wf-projection-toggle{position:absolute;right:6px;bottom:8px;z-index:9;min-width:155px;pointer-events:auto}
+#page-workflow .wf-projection-toggle{position:relative;order:10;margin-inline-start:auto;min-width:155px;pointer-events:auto}
 #page-workflow .wf-flat-scene .wf-survey-stem,#page-workflow .wf-flat-scene .wf-survey-ring,#page-workflow .wf-flat-scene .wf-survey-cap{display:none}
 #page-workflow .wf-is-flat .wf-graph-viewport{background:#1c2521;cursor:grab}
 html[data-theme=light_endfield] #page-workflow .wf-is-flat .wf-graph-viewport{background:#e6eddf}
 #page-workflow .wf-flat-scene .wf-city-label-back{stroke-width:1.5}
-#page-workflow .wf-is-flat .wf-rotation-tools button:disabled{opacity:.35;cursor:default}
+#page-workflow .wf-is-flat :is(.wf-rotation-tools,.wf-left-actions){display:none}
 @media(prefers-reduced-motion:reduce){#page-workflow .wf-flow-dot{display:none}}
 html[data-ef-motion=false] #page-workflow .wf-flow-dot{display:none}
 
@@ -246,7 +246,7 @@ html[data-theme=light_endfield] #page-workflow .wf-card-contours{opacity:.16}
 #page-workflow .wf-survey-stem{pointer-events:stroke}
 #page-workflow .wf-left-actions{display:flex;align-items:center;gap:0;border:1px solid var(--border);pointer-events:auto;flex:none}
 #page-workflow .wf-left-actions button{height:28px;padding:0 9px;border:0;background:var(--surface);color:var(--text);font-size:11px;cursor:pointer}
-#page-workflow .wf-left-actions button[aria-pressed=true]{background:#fff000;color:#222b20;font-weight:700}
+#page-workflow .wf-left-actions button[aria-pressed=true]{background:var(--ef-yellow);color:#222b20;font-weight:700}
 #page-workflow .wf-left-actions button:disabled{opacity:.35;cursor:default}
 #page-workflow .wf-graph-viewport[data-left-action=pan]{cursor:grab}
 #page-workflow .wf-graph-viewport[data-left-action=select]{cursor:default}

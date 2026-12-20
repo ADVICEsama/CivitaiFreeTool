@@ -62,6 +62,7 @@ if(workflowPreview){
 }
 const native=window.pywebview.api;
 window.pywebview.api=new Proxy({}, {get:(_,method)=>async(...args)=>{
+ if(method==='get_software_license')return ${JSON.stringify(fs.readFileSync(path.join(root,'LICENSE'),'utf8')).replace(/</g,'\\u003c')};
  if(workflowPreview&&['analyze_workflow','wf_analyze_data'].includes(method))return JSON.stringify(fixtureWorkflow);
  if(workflowPreview&&method==='pick_file')return 'D:/IsolatedPreview/terrain-workflow.png';
  if(workflowPreview==='real'&&method==='workflow_model_matches')throw new Error('真实图片预览未扫描本地模型，匹配状态未知');

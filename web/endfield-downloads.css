@@ -98,7 +98,7 @@ html[data-endfield=true] .ef-transfer-empty h3{font-size:20px;color:var(--text);
 html[data-endfield=true] .ef-transfer-empty p{font-size:12px;line-height:1.8}
 html[data-endfield=true] .ef-transfer-empty button{pointer-events:auto}
 /* Acquisition: links on the left, the supplied vector wordmark on the open right. */
-html[data-endfield=true] .ef-acquisition-workspace{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:28px;flex:1;min-height:0;padding:22px 14px;position:relative}
+html[data-endfield=true] .ef-acquisition-workspace{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:28px;flex:1 0 auto;padding:22px 14px;position:relative}
 html[data-endfield=true] .ef-acquisition-editor{min-width:0;display:flex;flex-direction:column;gap:14px}
 html[data-endfield=true] #page-download .hint{font-size:11px;line-height:1.8;color:var(--text-dim);margin:0;padding:0}
 html[data-endfield=true] #dlTargetRow{display:flex;flex-wrap:wrap;gap:8px;min-width:0;margin:0;padding:10px 0 10px 12px;border:0;border-left:3px solid var(--ef-yellow);border-radius:0;background:color-mix(in srgb,var(--surface) 45%,transparent);font-size:11px}
@@ -173,7 +173,7 @@ html[data-endfield=true] #dlTable .dl-drag-handle{display:grid;place-items:cente
 html[data-endfield=true] #dlTable .dl-drag-handle .dl-grip{display:block;width:22px;height:22px;fill:currentColor;stroke:none}
 html[data-endfield=true] #dlTable tr[aria-selected=true]{border-left-color:var(--ef-yellow);box-shadow:inset 0 0 0 1px #ffef0180}
 html[data-endfield=true] #urlRows .icon-btn>svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:butt;stroke-linejoin:miter}
-html[data-endfield=true] #page-download .ef-transfer-footer{gap:12px}
+html[data-endfield=true] #page-download .ef-transfer-footer{position:static;gap:12px}
 @media(max-width:800px){html[data-endfield=true] body #dlQueueActions.ef-transfer-toolbar{gap:8px;padding-top:10px}html[data-endfield=true] #dlQueueActions.ef-transfer-toolbar>.btn{flex:1 1 calc(50% - 8px);min-width:0}}
 html[data-endfield=true] #dlTable .dl-check-col{padding:0!important;min-width:0!important}
 

@@ -129,7 +129,7 @@ html[data-endfield=true] #mmToolbar .sp-caret:before,html[data-endfield=true] #m
 html[data-endfield=true] body #dlTable .c-thumb img,html[data-endfield=true] body #dlHistoryTable .history-thumb img{object-position:50% 50%!important}
 
 html[data-endfield=true] body #mmToolbar .ef-model-tool-button:not(.sp-caret){min-height:34px;padding:6px 10px!important;gap:8px;border-bottom:2px solid transparent!important}
-html[data-endfield=true] body #mmToolbar .ef-model-tool-button:not(.sp-caret):is(:hover,:focus-visible){border-bottom-color:var(--ef-yellow)!important;background:color-mix(in srgb,var(--ef-yellow) 9%,transparent)!important}
+html[data-endfield=true] body #mmToolbar .ef-model-tool-button:not(.sp-caret):is(:hover,:focus-visible):where(:not(:disabled,[aria-disabled=true])){border-bottom-color:var(--ef-yellow)!important;background:color-mix(in srgb,var(--ef-yellow) 9%,transparent)!important}
 html[data-endfield=true] body #mmToolbar .ef-model-tool-button>.ic{width:18px;height:18px;flex:none}
 html[data-endfield=true] body #mmTable .ml-cover{overflow:hidden}
 html[data-endfield=true] body #mmTable .ml-cover .ml-thumb{object-position:50% 50%!important}
@@ -154,7 +154,7 @@ html[data-endfield=true] body #mmToolbar .mm-row1{align-items:stretch;gap:3px}
 html[data-endfield=true] body #mmToolbar .mm-row1 .ef-model-tool-button{height:55px;min-height:55px;min-width:112px;padding:10px 16px!important;background:color-mix(in srgb,var(--text) 13%,var(--bg))!important;clip-path:polygon(0 0,calc(100% - 12px) 0,100% 12px,100% 100%,0 100%);border:0!important;gap:10px;color:var(--text)!important;justify-content:center;align-items:center;font-size:12px;line-height:1.2;transform:none!important}
 html[data-endfield=true] body #mmToolbar .mm-row1 .ef-model-tool-button.btn-primary{background:var(--ef-yellow)!important;color:#252b20!important}
 html[data-endfield=true] body #mmToolbar .mm-row1 .ef-model-tool-button>.ic{width:23px;height:23px;flex:none;align-self:center}
-html[data-endfield=true] body #mmToolbar .mm-row1 .ef-model-tool-button:is(:hover,:focus-visible){background:var(--ef-yellow)!important;color:#252b20!important}
+html[data-endfield=true] body #mmToolbar .mm-row1 .ef-model-tool-button:is(:hover,:focus-visible):where(:not(:disabled,[aria-disabled=true])){background:var(--ef-yellow)!important;color:#252b20!important}
 html[data-endfield=true] body #mmToolbar .mm-row2 .ef-model-tool-button{line-height:1.2;align-items:center;transform:none!important}
 html[data-endfield=true] body #detailPanel .ef-inspector-more-content{display:grid;gap:10px}
 
@@ -176,7 +176,7 @@ html[data-endfield=true] body #mmToolbar .ef-model-toolbox>summary{display:none!
 html[data-endfield=true] body #mmToolbar .ef-model-icon-strip .btn-group{position:relative;display:block;min-width:0;height:86px;border-right:1px solid var(--border)}
 html[data-endfield=true] body #mmToolbar .ef-model-icon-strip .ef-model-tool-button:not(.sp-caret){position:relative;display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:8px;width:100%;height:86px;min-height:86px;min-width:0;padding:9px 5px!important;border:0!important;border-right:1px solid var(--border)!important;border-radius:0!important;clip-path:none!important;background:transparent!important;color:var(--text)!important;font:700 12px/1.25 var(--font);text-align:center;white-space:normal;transform:none!important}
 html[data-endfield=true] body #mmToolbar .ef-model-icon-strip .ef-model-tool-button:not(.sp-caret)>.ic:not(.ef-model-menu-caret){width:27px!important;height:27px!important;flex:none;display:block;align-self:center}
-html[data-endfield=true] body #mmToolbar .ef-model-icon-strip .ef-model-tool-button:not(.sp-caret):is(:hover,:focus-visible){background:var(--ef-yellow) url('terrain-contours.svg') 25% 40%/600px!important;color:#20271d!important}
+html[data-endfield=true] body #mmToolbar .ef-model-icon-strip .ef-model-tool-button:not(.sp-caret):is(:hover,:focus-visible):where(:not(:disabled,[aria-disabled=true])){background:var(--ef-yellow) url('terrain-contours.svg') 25% 40%/600px!important;color:#20271d!important}
 html[data-endfield=true] body #mmToolbar .ef-model-icon-strip .ef-model-menu-caret{position:absolute;bottom:9px;right:5px;width:11px!important;height:11px!important;margin:0}
 html[data-endfield=true] body #mmToolbar .ef-model-icon-strip .sp-caret{position:absolute;bottom:4px;right:1px;width:20px!important;min-width:20px!important;height:23px!important;min-height:23px!important;padding:0!important;z-index:2;background:none!important}
 html[data-endfield=true] body #mmToolbar .ef-model-tools #mmViewSeg{grid-column:1/-1;justify-self:end;margin-top:9px;display:flex}
@@ -192,14 +192,15 @@ html[data-endfield=true] body #mmToolbar .ef-model-icon-strip{grid-template-colu
 html[data-endfield=true] body #mmToolbar .ef-model-icon-strip .car{display:none!important}
 html[data-endfield=true] body #mmToolbar .ef-model-icon-strip .ef-model-menu-caret{bottom:5px;right:5px}
 html[data-endfield=true] body #mmToolbar .ef-model-inline-menu{display:none!important;position:static!important;width:100%!important;max-width:none!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;overflow:visible!important;background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--text) 5%,transparent) 3px 4px)!important}
-html[data-endfield=true] body #mmToolbar .ef-model-inline-menu.open{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));animation:cft-subtool-reveal .15s ease-out;transform-origin:top;border-bottom:1px solid var(--border)!important}
+html[data-endfield=true] body #mmToolbar .ef-model-inline-menu.open{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));animation:cft-subtool-reveal 130ms cubic-bezier(.2,.8,.2,1);border-bottom:1px solid var(--border)!important}
 html[data-endfield=true] body #mmToolbar .ef-model-inline-menu .mm-sep-h{display:none}
 html[data-endfield=true] body #mmToolbar .ef-model-inline-menu .mm-item{display:flex!important;position:relative;flex-direction:column;align-items:center;justify-content:center;gap:8px;height:78px;width:100%;min-width:0;margin:0;padding:8px!important;background:none!important;border:0!important;border-right:1px solid var(--border)!important;border-radius:0!important;color:var(--text)!important;font:700 12px/1.2 var(--font);text-align:center;clip-path:none!important;cursor:pointer}
 html[data-endfield=true] body #mmToolbar .ef-model-inline-menu .mm-item>.ic{width:26px;height:26px;flex:none;display:block}
 html[data-endfield=true] body #mmToolbar .ef-model-inline-menu .mm-item:is(:hover,:focus-visible){background:var(--ef-yellow) url('terrain-contours.svg') 25% 40%/600px!important;color:#20271d!important;outline:0}
 html[data-endfield=true] body #mmToolbar .ef-model-inline-menu .mm-item[aria-disabled=true]{opacity:.4;cursor:not-allowed}
 html[data-endfield=true] body #mmToolbar .btn-group.open>.ef-model-tool-button{background:var(--ef-yellow) url('terrain-contours.svg') 25% 40%/600px!important;color:#20271d!important}
-@keyframes cft-subtool-reveal{from{opacity:0;clip-path:inset(0 0 100%)}to{opacity:1;clip-path:inset(0)}}
+@keyframes cft-subtool-reveal{from{opacity:.74}to{opacity:1}}
+html[data-endfield=true]:is([data-ui-animations=false],[data-performance-profile=low]) body #mmToolbar .ef-model-inline-menu.open{animation:none}
 @media(max-width:1200px){html[data-endfield=true] body #mmToolbar .ef-model-icon-strip{grid-template-columns:repeat(5,minmax(0,1fr))!important}}
 @media(prefers-reduced-motion:reduce){html[data-endfield=true] body #mmToolbar .ef-model-inline-menu.open{animation:none}}
 
@@ -252,9 +253,9 @@ html[data-endfield=true] .about-poster-caption p>.cft-optical-ink{translate:0 ca
 
 /* Top search uses the intentional space between actions and view tabs. */
 html[data-endfield=true] body #mmToolbar .ef-model-secondary{gap:10px}
-html[data-endfield=true] body #mmToolbar .ef-model-top-search{flex:1 1 220px;min-width:180px;max-width:none;position:relative}
-html[data-endfield=true] body #mmToolbar .ef-model-top-search #mmFilter{height:34px;border:0;border-bottom:1px solid var(--border);border-radius:0;background:color-mix(in srgb,var(--surface) 60%,transparent);width:100%;font:inherit;font-size:12px;box-sizing:border-box;padding:6px 30px 6px 12px}
-html[data-endfield=true] body #mmToolbar .ef-model-secondary>.ef-model-selection-tools{margin:0;gap:2px}
+html[data-endfield=true] body #mmToolbar .ef-model-top-search{flex:1 1 220px;min-width:min(180px,100%);max-width:100%;position:relative}
+html[data-endfield=true] body #mmToolbar .ef-model-top-search #mmFilter{min-width:0;height:34px;border:0;border-bottom:1px solid var(--border);border-radius:0;background:color-mix(in srgb,var(--surface) 60%,transparent);width:100%;font:inherit;font-size:12px;box-sizing:border-box;padding:6px 30px 6px 12px}
+html[data-endfield=true] body #mmToolbar .ef-model-secondary>.ef-model-selection-tools{margin:0;gap:2px;flex-wrap:wrap;min-width:0}
 html[data-endfield=true] body #mmToolbar .ef-model-selection-tools .btn{white-space:nowrap;background:none;border:0;border-radius:0;padding:5px 7px!important;font-size:11px}
 html[data-endfield=true] body #mmToolbar .ef-model-selection-tools .ic{width:16px;height:16px;margin:0}
 html[data-endfield=true] body #mmToolbar .ef-model-inline-menu .mm-item>.ic{margin:0!important;justify-self:center;align-self:center}
@@ -356,21 +357,25 @@ html[data-narrow-layout=true] .model-style-actions>.btn{max-width:100%}
 html[data-endfield=true] body.models-workspace.model-toolbar-locked .ef-model-filters{
  position:relative;inset:auto;flex:none;padding:6px 0;gap:6px;
 }
-html[data-short-layout=true] body.models-workspace.model-toolbar-locked #mmToolbar:not(:has(.ef-model-inline-menu.open)){max-height:35%;padding-bottom:0}
 html[data-short-layout=true] body.models-workspace.model-toolbar-locked #page-models>.card{gap:4px}
 html[data-short-layout=true] body.models-workspace.model-toolbar-locked .ef-model-inventory-label{margin:0}
 html[data-endfield=true] body.models-workspace.model-toolbar-locked .ef-model-filters:before{display:none}
 html[data-endfield=true] body.models-workspace.model-toolbar-locked #page-models{container:modelPage / size}
-@container modelPage (height < 340px){
- html[data-endfield=true] body.models-workspace.model-toolbar-locked #page-models>.card{
-   overflow-y:auto;min-height:0;scrollbar-width:thin;
- }
- html[data-endfield=true] body.models-workspace.model-toolbar-locked #page-models :is(#mmMasonryViewport,#mmTableWrap){
-   flex:1 0 60cqh;min-height:110px;
- }
- html[data-endfield=true] body.models-workspace.model-toolbar-locked #mmToolbar:not(:has(.ef-model-inline-menu.open)){
-   max-height:45cqh;
- }
+/* Preserve the locked shelf when it fits. Otherwise let the card scroll as a
+   unit instead of clipping part of the toolbar between two scroll areas. */
+html[data-endfield=true] body.models-workspace.model-toolbar-locked #page-models>.card{
+ overflow-y:auto;min-height:0;scrollbar-width:thin;
+}
+html[data-endfield=true] body.models-workspace.model-toolbar-locked #mmToolbar{
+ flex:none;max-height:none;overflow:visible;
+}
+html[data-endfield=true] body.models-workspace.model-toolbar-locked #page-models :is(#mmMasonryViewport,#mmTableWrap){
+ flex:1 0 clamp(128px,40cqh,300px);overscroll-behavior-y:auto;
+}
+@container modelPage (height < 520px){
+ html[data-endfield=true] body #mmToolbar .ef-model-kicker{display:none}
+ html[data-endfield=true] body #mmToolbar .title-row{margin-block:0 4px;padding-block:0}
+ html[data-endfield=true] body #mmToolbar .ef-model-secondary{gap:4px;padding-top:4px}
 }
 /* A transient status must not mask the only reachable footer in a short window. */
 html[data-short-layout=true] body #toast{
@@ -427,7 +432,7 @@ html[data-endfield=true] body #mmToolbar .ef-model-tools{container:modelTools / 
  html[data-endfield=true] body #mmToolbar .ef-model-icon-strip{grid-template-columns:repeat(5,minmax(0,1fr))!important}
 }
 @container modelTools (width < 330px){
- html[data-endfield=true] body #mmToolbar .ef-model-icon-strip{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+ html[data-endfield=true] body #mmToolbar .ef-model-icon-strip{grid-template-columns:repeat(auto-fit,minmax(min(68px,100%),1fr))!important}
 }
 
 /* The available canvas is the WebView after application zoom and navigation. */
@@ -456,7 +461,7 @@ html[data-endfield=true] body #page-dlmanager :is(#dlQueuePanel,#dlHistoryPanel)
  html[data-endfield=true] body #page-download .ef-acquisition-art{display:none}
  html[data-endfield=true] body #page-download .ef-acquisition-editor{gap:8px}
  html[data-endfield=true] body #page-download #urlRows{min-height:0}
- html[data-endfield=true] body #page-download .ef-transfer-footer{position:static;padding:8px 0;gap:8px}
+ html[data-endfield=true] body #page-download .ef-transfer-footer{padding:8px 0;gap:8px}
 }
 @container transfer (width < 510px){
  html[data-endfield=true] body .ef-transfer-bookmark :is(small,.ef-transfer-symbol),html[data-endfield=true] body .ef-transfer-code{display:none}
@@ -471,7 +476,6 @@ html[data-endfield=true][data-short-layout=true] body :is(.ef-transfer-tabs,.dow
 }
 html[data-endfield=true][data-compact-layout=true] body #mmToolbar .ef-model-icon-strip :is(.btn-group,.sp-btn,.ef-model-tool-button:not(.sp-caret)){height:54px!important;min-height:0!important;gap:3px!important;padding:2px!important;font-size:11px!important}
 html[data-endfield=true][data-compact-layout=true] body #mmToolbar .ef-model-icon-strip .ef-model-tool-button>.ic{width:19px!important;height:19px!important}
-html[data-endfield=true][data-short-layout=true] body.models-workspace.model-toolbar-locked #mmToolbar:not(:has(.ef-model-inline-menu.open)){max-height:48%}
 html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-workspace{grid-template-columns:minmax(0,1fr);gap:10px;flex:none;min-height:0}
 html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-batches{display:flex;flex-direction:row;max-height:116px;overflow:auto}
 html[data-endfield=true][data-compact-layout=true] body #page-updates .ef-update-batches>header{padding:10px;min-width:100px}
@@ -517,15 +521,16 @@ html[data-endfield=true] body #urlRows .url-row>.icon-btn:first-of-type{grid-are
 html[data-endfield=true] body #urlRows .url-row>.icon-btn:last-of-type{grid-area:1/4}
 html[data-endfield=true][data-portrait-layout=true] body #page-download .ef-acquisition-workspace{display:flex;flex-direction:column;flex:none;padding:16px 0}
 html[data-endfield=true][data-portrait-layout=true] body #page-download .ef-acquisition-art{display:none}
-html[data-endfield=true][data-portrait-layout=true] body #page-download .ef-transfer-footer{position:static;border-top:1px solid var(--border);padding-top:16px}
+html[data-endfield=true][data-portrait-layout=true] body #page-download .ef-transfer-footer{border-top:1px solid var(--border);padding-top:16px}
+html[data-endfield=true][data-short-layout=true] body #page-download .ef-acquisition-workspace{padding-block:8px}
+html[data-endfield=true][data-short-layout=true] body #page-download .ef-acquisition-editor{gap:6px}
+html[data-endfield=true][data-short-layout=true] body #page-download #urlRows{min-height:0}
+html[data-endfield=true][data-short-layout=true] body #page-download .ef-transfer-footer{min-height:0;padding-block:8px}
 html[data-endfield=true][data-portrait-layout=true] body #page-reverse .rp-split{grid-template-columns:minmax(0,1fr);height:auto}
 html[data-endfield=true][data-portrait-layout=true] body #page-reverse .rp-queue{height:clamp(280px,calc(var(--app-height) * .38),620px)}
 html[data-endfield=true][data-portrait-layout=true] body #page-workflow .title-row .hint{flex-basis:100%;order:3;white-space:normal}
 html[data-endfield=true][data-portrait-layout=true] body #page-workflow .wf-workspace:not(.has-result) #wfDrop{min-height:clamp(210px,calc(var(--app-height) * .38),560px)}
 html[data-endfield=true][data-short-layout=true] body #dlQueuePanel>.ef-transfer-empty{padding:12px;gap:8px}
-@container modelPage (height < 340px){
- html[data-endfield=true][data-short-layout=true] body.models-workspace.model-toolbar-locked #mmToolbar:not(:has(.ef-model-inline-menu.open)){max-height:none;flex:none}
-}
 @container settingsPage (width < 420px){
  html[data-endfield=true] body #page-settings #openLogs{max-width:100%}
  html[data-endfield=true] body #settingsForm .settings-nav{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -609,7 +614,6 @@ html[data-endfield=true] body #mmTableWrap #mmTable tr :is(th,td):is([data-col=b
  html[data-endfield=true] body #mmTableWrap #mmTable tr td:not([data-col=name]){font-size:12px;line-height:1.35}
 }
 @container modelPage (width < 600px) and (height >= 340px){
- html[data-endfield=true] body.models-workspace.model-toolbar-locked #mmToolbar:not(:has(.ef-model-inline-menu.open)){max-height:42cqh;padding-bottom:0}
  html[data-endfield=true] body.models-workspace.model-toolbar-locked .ef-model-inventory-label{margin-block:4px}
  html[data-endfield=true] body.models-workspace.model-toolbar-locked #mmTableWrap{margin-bottom:0}
 }

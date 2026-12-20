@@ -28,5 +28,5 @@
  document.addEventListener('click',e=>{if(!active())return;const object=e.target.closest('[data-ef-state],.nav-tab');if(object){const state=object.dataset.efState;context=state==='downloading'?'cyan':state==='done'?'green':state==='update'||object.dataset.page==='updates'?'magenta':'yellow';root.style.setProperty('--ef-context',color[context]);}},true);
  function enrich(node){if(node.nodeType!==1)return;icons(node);if(node.matches?.('svg'))icons(node.parentElement);}
  new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)enrich(n);}).observe(document.body,{childList:true,subtree:true});
- window.CFTEndfield={sync,reset,holdWorkflow:value=>terrainScene.holdWorkflow(value),moveWorkflow:options=>terrainScene.moveWorkflow(options),redraw:()=>terrainScene.redraw()};
+ window.CFTEndfield={sync,reset,signal:terrainScene.signal,holdWorkflow:value=>terrainScene.holdWorkflow(value),moveWorkflow:options=>terrainScene.moveWorkflow(options),redraw:()=>terrainScene.redraw()};
 })();

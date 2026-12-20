@@ -1,5 +1,7 @@
 # CivitaiFreeTool 扩展 1.3.1 · Chrome / Edge
 
+个人可免费使用、修改和二次开发，限本人非商业自用。允许免费转载、网盘分享完整的官方原版，须保留署名和许可，不得捆绑或收费。修改版不得分发，商业及组织使用须另行授权。详见 [CFT-PL-2.0](https://github.com/ADVICEsama/CivitaiFreeTool/blob/main/LICENSE)。
+
 ## 安装 / 更新
 解压后打开 chrome://extensions，启用开发者模式，加载已解压目录。更新原目录后点击“重新加载”。
 

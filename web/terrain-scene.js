@@ -1,4 +1,4 @@
-/* Shared Endfield terrain. Real perspective projection, no moving UI; bounded flow rendering while visible. */
+/* Shared Endfield terrain. Planar contour drawing, no moving UI; bounded flow rendering while visible. */
 (()=>{'use strict';
  const asset=new URL('terrain-contours.svg',document.currentScript.src).href;
  let geometry;
@@ -9,56 +9,65 @@
  function mount(host,{strength=1,interactive=true,flow=false,fps=24,cover=false}={}){
    const canvas=document.createElement('canvas');canvas.className='ef-terrain-canvas';canvas.setAttribute('aria-hidden','true');host.append(canvas);
    const ctx=canvas.getContext('2d'),motion=matchMedia('(prefers-reduced-motion: reduce)');
-   let contours=[],width=0,height=0,frame=0,enabled=true,visible=true,disposed=false,x=0,y=0,tx=0,ty=0,draws=0,lastFrame=0,phase=0;
+   let contours=[],width=0,height=0,enabled=true,visible=true,disposed=false,x=0,y=0,tx=0,ty=0,draws=0,phase=0;
    const dark=()=>host.dataset.palette==='dark'||(host.dataset.palette!=='light'&&document.documentElement.dataset.theme!=='light_endfield');
-   function project(X,Y,Z=0){
-     X-=600;Y-=450;
-     if(flow&&!(motion.matches||window.CFTMotion?.reduced())){X+=Math.sin(phase+Z*.025)*7;Y+=Math.cos(phase*.7+Z*.02)*6;Z+=Math.sin(phase+X*.003)*3;}
-     const yaw=x*.12,tilt=(53+y*7)*Math.PI/180;
-     const a=X*Math.cos(yaw)-Y*Math.sin(yaw),b=X*Math.sin(yaw)+Y*Math.cos(yaw);
-     const depth=b*Math.sin(tilt)+Z*Math.cos(tilt),perspective=1500/(1500-depth);
-     const scale=cover?Math.max(width/1000,height/420)*1.22:Math.min(width/1180,height/650)*.95;
-     return [width*.5+a*perspective*scale,height*.57+(b*Math.cos(tilt)-Z*Math.sin(tilt))*perspective*scale,perspective];
+   let scale=1,originX=0,originY=0;
+   function project(X,Y){
+     return [originX+(X-600)*scale,originY+(Y-450)*scale];
    }
    function draw(){
      if(!width||!height||disposed)return;
      draws++;ctx.clearRect(0,0,width,height);
      const rgb=dark()?'193,204,205':'43,55,54';
-     // Equally spaced ground points recede naturally; terrain density comes from elevation.
-     for(let Y=0;Y<=900;Y+=30)for(let X=0;X<=1200;X+=30){const [a,b,s]=project(X,Y,-8);ctx.fillStyle=`rgba(${rgb},${.22*strength})`;ctx.beginPath();ctx.arc(a,b,Math.max(.45,s*.9),0,Math.PI*2);ctx.fill();}
+     const drifting=flow&&!(motion.matches||window.CFTMotion?.reduced());
+     scale=cover?Math.max(width/1100,height/800):Math.min(width/1200,height/900);
+     originX=width*.5+x*7+(drifting?Math.sin(phase)*4:0);
+     originY=height*.5+y*6+(drifting?Math.cos(phase)*3:0);
+     ctx.fillStyle=`rgba(${rgb},${.22*strength})`;
+     const step=Math.max(20,30*scale);
+     for(let i=originX%step;i<width;i+=step)for(let j=originY%step;j<height;j+=step)ctx.fillRect(i,j,1.2,1.2);
      for(const {level,segments} of contours){
-       ctx.beginPath();for(const [a,b,c,d] of segments){const p=project(a,b,level*3.2),q=project(c,d,level*3.2);ctx.moveTo(p[0],p[1]);ctx.lineTo(q[0],q[1]);}
+       ctx.beginPath();for(const [a,b,c,d] of segments){const p=project(a,b),q=project(c,d);ctx.moveTo(p[0],p[1]);ctx.lineTo(q[0],q[1]);}
        ctx.strokeStyle=`rgba(${rgb},${(level%5===0?.67:.37)*strength})`;ctx.lineWidth=level%5===0?1.25:.65;ctx.stroke();
      }
-     // Survey beacons sit above their ground anchors, not on the same flat bitmap.
-     const pins=[[225,260,107],[705,490,112]];ctx.strokeStyle=dark()?'#ffef01':'#737900';ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=1;
-     for(const [a,b,z] of pins){const p=project(a,b,0),q=project(a,b,z+30);ctx.globalAlpha=.75*strength;ctx.beginPath();ctx.moveTo(...p.slice(0,2));ctx.lineTo(...q.slice(0,2));ctx.stroke();ctx.fillRect(q[0]-2.5,q[1]-2.5,5,5);ctx.beginPath();ctx.ellipse(p[0],p[1],7,3,0,0,Math.PI*2);ctx.stroke();}
-     const p=project(...pins[0]),q=project(...pins[1]);ctx.beginPath();ctx.moveTo(...p.slice(0,2));ctx.lineTo(...q.slice(0,2));ctx.stroke();ctx.globalAlpha=1;
+     // Print marks use a fixed screen radius, independent of the map scale.
+     const pins=[project(225,260),project(705,490)];
+     ctx.strokeStyle=accent;ctx.fillStyle=accent;ctx.lineWidth=1;ctx.globalAlpha=.75*strength;
+     for(const [u,v] of pins){
+       ctx.strokeRect(u-6,v-6,12,12);ctx.fillRect(u-1.5,v-1.5,3,3);
+     }
+     ctx.beginPath();ctx.moveTo(...pins[0]);ctx.lineTo(...pins[1]);ctx.stroke();ctx.globalAlpha=1;
      canvas.dataset.draws=String(draws);canvas.dataset.ready=String(contours.length>0);
    }
-   function tick(now=performance.now()){frame=0;if(disposed||document.hidden||!enabled||!visible||window.CFTMotion?.paused())return;
+   function tick(now=performance.now()){if(disposed||document.hidden||!enabled||!visible||window.CFTMotion?.paused())return;
      const flowing=flow&&!(motion.matches||window.CFTMotion?.reduced());
-     if(now-lastFrame<1000/Math.max(1,window.CFTMotion?.effectiveFps(fps)??fps)){frame=requestAnimationFrame(tick);return;}
-     lastFrame=now;phase=now*.00013;
+     phase=now*.00013;
      x+=(tx-x)*.22;y+=(ty-y)*.22;
      const moving=Math.abs(tx-x)+Math.abs(ty-y)>=.002;
      if(!moving){x=tx;y=ty;}
-     draw();if(moving||flowing)frame=requestAnimationFrame(tick);
+     draw();if(moving||flowing)CFTMotion.requestPaint(tick,fps);
    }
-   function request(){if(!frame&&!disposed&&!document.hidden&&enabled&&visible)frame=requestAnimationFrame(tick);}
-   function reset(){tx=ty=x=y=0;if(frame)cancelAnimationFrame(frame);frame=0;if(enabled&&visible&&!document.hidden){draw();if(flow&&!(motion.matches||window.CFTMotion?.reduced()))request();}}
+   function request(){if(!disposed&&!document.hidden&&enabled&&visible)CFTMotion.requestPaint(tick,fps);}
+   function reset(){tx=ty=x=y=0;CFTMotion.cancelPaint(tick);request();}
    function pointer(e){if(!visible||!interactive||(motion.matches||window.CFTMotion?.reduced())||!enabled||document.hidden||e.pointerType==='touch')return;const r=host.getBoundingClientRect();tx=Math.max(-1,Math.min(1,(e.clientX-r.left)/Math.max(r.width,1)*2-1));ty=Math.max(-1,Math.min(1,(e.clientY-r.top)/Math.max(r.height,1)*2-1));request();}
-   function resize(){const r=host.getBoundingClientRect();width=Math.round(r.width);height=Math.round(r.height);const dpr=Math.min(devicePixelRatio||1,1.5);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);request();}
-   const intersection=new IntersectionObserver(entries=>{visible=entries[0]?.isIntersecting!==false;if(!visible){cancelAnimationFrame(frame);frame=0;}else request();});intersection.observe(host);
+   let accent;
+   function refreshPalette(){
+     accent=dark()?getComputedStyle(document.documentElement).getPropertyValue('--ef-yellow').trim()||'#ffef01':'#807500';
+     request();
+   }
+   refreshPalette();
+   function resize(){const r=host.getBoundingClientRect();width=Math.round(r.width);height=Math.round(r.height);const dpr=Math.min(devicePixelRatio||1,Number(document.documentElement.dataset.terrainPixelRatio)||1.5);canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);request();}
+   const intersection=new IntersectionObserver(entries=>{visible=entries[0]?.isIntersecting!==false;if(!visible){CFTMotion.cancelPaint(tick);}else request();});intersection.observe(host);
    window.addEventListener('cft:activity-changed',request);
-   window.addEventListener('cft:config-saved',reset);
+   function configure(){resize();reset();}
+   window.addEventListener('cft:config-saved',configure);
    window.addEventListener('cft:window-moving',request);
    const observer=new ResizeObserver(resize);observer.observe(host);
-   const themeObserver=new MutationObserver(request);themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+   const themeObserver=new MutationObserver(refreshPalette);themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
    document.addEventListener('pointermove',pointer,{passive:true});document.documentElement.addEventListener('pointerleave',reset);document.addEventListener('visibilitychange',reset);motion.addEventListener('change',reset);
    loadGeometry().then(data=>{if(disposed)return;contours=data;request();}).catch(()=>{canvas.dataset.ready='error';});
-   return {reset,setFlow(value){flow=!!value;reset();},setFps(value){fps=Math.max(1,Math.min(24,Number(value)||24));},setInteractive(value){interactive=!!value;reset();},setEnabled(value){enabled=!!value;if(!enabled&&frame){cancelAnimationFrame(frame);frame=0;}if(enabled){resize();request();}},
-     destroy(){window.removeEventListener('cft:activity-changed',request);disposed=true;cancelAnimationFrame(frame);observer.disconnect();intersection.disconnect();window.removeEventListener('cft:config-saved',reset);window.removeEventListener('cft:window-moving',request);themeObserver.disconnect();document.removeEventListener('pointermove',pointer);document.documentElement.removeEventListener('pointerleave',reset);document.removeEventListener('visibilitychange',reset);motion.removeEventListener('change',reset);canvas.remove();}};
+   return {reset,setFlow(value){flow=!!value;reset();},setFps(value){fps=Math.max(1,Math.min(24,Number(value)||24));},setInteractive(value){interactive=!!value;reset();},setEnabled(value){enabled=!!value;if(!enabled){CFTMotion.cancelPaint(tick);}if(enabled){resize();request();}},
+     destroy(){window.removeEventListener('cft:activity-changed',request);disposed=true;CFTMotion.cancelPaint(tick);observer.disconnect();intersection.disconnect();window.removeEventListener('cft:config-saved',configure);window.removeEventListener('cft:window-moving',request);themeObserver.disconnect();document.removeEventListener('pointermove',pointer);document.documentElement.removeEventListener('pointerleave',reset);document.removeEventListener('visibilitychange',reset);motion.removeEventListener('change',reset);canvas.remove();}};
  }
  window.CFTTerrain={mount};
 })();

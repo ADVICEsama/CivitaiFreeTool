@@ -13,10 +13,18 @@ html[data-endfield=true] body .ef-pill-action.ef-action-primary>.ef-action-textu
 html[data-endfield=true] body .ef-pill-action.btn-tiny{font-size:11px;min-height:29px;gap:4px;padding:3px 6px!important;grid-template-columns:minmax(0,1fr)!important}
 html[data-endfield=true] body .ef-pill-action.btn-tiny>.ef-action-circle{width:16px;height:16px}
 html[data-endfield=true] body .ef-pill-action.btn-tiny>.ef-action-stem{max-width:14px;width:14px}
-html[data-endfield=true] body :is(.ef-pill-action,.ef-footer-action):is(:hover,:focus-visible):not(:disabled){outline:2px solid var(--ef-yellow)!important;outline-offset:2px!important;filter:none}
+/* Keep the hit target stationary. The ring expands outward; the caption never moves. */
+html[data-endfield=true] body button:is(.ef-pill-action,.ef-footer-action){
+  outline:2px solid transparent;
+  outline-offset:0;
+  transition: outline-color var(--ef-button-time) ease-out, outline-offset var(--ef-button-time) var(--ef-button-ease);
+}
+html[data-endfield=true] body :is(.ef-pill-action,.ef-footer-action):is(:hover,:focus-visible):not(:disabled,[aria-disabled=true]){
+  outline:2px solid var(--ef-yellow)!important;outline-offset:2px!important;filter:none
+}
 html[data-endfield=true] body .ef-pill-action:disabled{opacity:.58!important;filter:none!important;cursor:not-allowed}
 html[data-endfield=true] body :is(.icon-btn,.fp-star,.fp-fold,.pwd-eye){border-radius:999px!important;clip-path:none!important;color:var(--text)!important;background:color-mix(in srgb,var(--surface) 88%,transparent);border:1px solid var(--border)}
-html[data-endfield=true] body :is(.icon-btn,.fp-star,.fp-fold,.pwd-eye):is(:hover,:focus-visible){outline:2px solid var(--ef-yellow);outline-offset:2px}
+html[data-endfield=true] body :is(.icon-btn,.fp-star,.fp-fold,.pwd-eye):is(:hover,:focus-visible):not(:disabled,[aria-disabled=true]){outline:2px solid var(--ef-yellow);outline-offset:2px}
 html[data-endfield=true] body .ef-pill-action .ic{color:inherit;stroke:currentColor}
 /* Capsule labels stay legible on dark history faces in either theme. */
 html[data-endfield=true] #dlHistoryTable .ef-pill-action:disabled{opacity:.65!important}
@@ -29,5 +37,54 @@ html[data-endfield=true] .ef-pill-action[hidden]{display:none!important}
 html[data-endfield=true] body .ef-pill-action.btn-tiny>.ef-action-caption{padding-inline:20px}
 
 /* Absolute discs must not inherit the footer's grid-cell containing block. */
-html[data-endfield=true] body button.ef-pill-action>.ef-action-circle{grid-area:auto!important;align-self:auto!important;justify-self:auto!important;inset:auto 7px auto auto!important;top:50%!important;transform:translateY(-50%)!important;margin:0!important;line-height:0}
+html[data-endfield=true] body button.ef-pill-action>.ef-action-circle{grid-area:auto!important;align-self:auto!important;justify-self:auto!important;inset:auto 7px auto auto!important;top:50%!important;translate:0 -50%;transform:none!important;margin:0!important;line-height:0}
 html[data-endfield=true] body button.ef-pill-action>.ef-action-circle>svg{display:block!important;margin:0!important;vertical-align:0!important;transform:none!important}
+
+/* Button feedback belongs to the component, not each screen. Independent
+   scale/translate preserve the existing optical and vertical transforms. */
+html[data-endfield=true]{
+  --ef-button-ease:cubic-bezier(.2,.75,.25,1);
+  --ef-button-time:160ms;
+}
+html[data-endfield=true] body button:is(.ef-model-tool-button,.settings-tab,.icon-btn){
+  transition:background-color var(--ef-button-time) ease-out,color var(--ef-button-time) ease-out,border-color var(--ef-button-time) ease-out;
+}
+/* The shared selection plate owns the tab change. Keep its text legible. */
+html[data-endfield=true] body button.settings-tab.active{transition:none}
+html[data-endfield=true] body button:is(.ef-footer-action,.ef-pill-action,.ef-model-tool-button,.settings-tab,.icon-btn):is(:hover,:focus-visible){
+  --ef-button-time:120ms;
+}
+html[data-endfield=true] body button:is(.ef-footer-action,.ef-pill-action,.ef-model-tool-button,.settings-tab,.icon-btn):active{
+  --ef-button-time:70ms;
+}
+html[data-endfield=true] body button:is(.ef-footer-action,.ef-pill-action):not(:disabled,[aria-disabled=true]):is(:hover,:focus-visible)>.ef-action-stem{opacity:.86}
+html[data-endfield=true] body button:is(.ef-footer-action,.ef-pill-action):not(:disabled,[aria-disabled=true]):is(:hover,:focus-visible)>.ef-action-texture{opacity:.38}
+html[data-endfield=true] body button:is(.ef-footer-action,.ef-pill-action):not(:disabled,[aria-disabled=true]):active>.ef-action-texture{opacity:.56}
+html[data-endfield=true] body button:is(.ef-footer-action,.ef-pill-action,.ef-model-tool-button,.settings-tab,.icon-btn):not(:disabled,[aria-disabled=true]):active>:is(.ef-action-circle,svg:not(.ef-model-menu-caret)){opacity:.72}
+
+@media(prefers-reduced-motion:no-preference){
+  html[data-endfield=true]:not([data-ui-animations=false]):not([data-performance-profile=low]) body {
+    & button:is(.ef-footer-action,.ef-pill-action,.ef-model-tool-button,.settings-tab,.icon-btn):not(:disabled,[aria-disabled=true]){
+      & > :is(.ef-action-stem,.ef-action-texture,.ef-action-circle,svg:not(.ef-model-menu-caret)){
+        transition:scale var(--ef-button-time) var(--ef-button-ease),translate var(--ef-button-time) var(--ef-button-ease),opacity var(--ef-button-time) ease-out;
+      }
+      & > .ef-action-stem{transform-origin:left center}
+      & > .ef-action-texture{transform-origin:right center}
+      &:is(:hover,:focus-visible){
+        & > .ef-action-stem{scale:.72 1}
+        & > .ef-action-texture{scale:1.065 1}
+        & > :is(.ef-action-circle,svg:not(.ef-model-menu-caret)){scale:1.08}
+      }
+      &:active{
+        & > .ef-action-stem{scale:.52 1}
+        & > .ef-action-texture{scale:1.11 1}
+        & > :is(.ef-action-circle,svg:not(.ef-model-menu-caret)){scale:.86}
+      }
+    }
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  html[data-endfield=true] body button:is(.ef-footer-action,.ef-pill-action,.ef-model-tool-button,.settings-tab,.icon-btn){transition:none!important}
+}
+html[data-endfield=true] body button:is(.ef-footer-action,.ef-pill-action,.ef-model-tool-button,.settings-tab,.icon-btn):is(:disabled,[aria-disabled=true]),
+html[data-endfield=true][data-performance-profile=low] body button:is(.ef-footer-action,.ef-pill-action,.ef-model-tool-button,.settings-tab,.icon-btn){transition:none!important}

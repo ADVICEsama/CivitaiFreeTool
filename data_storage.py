@@ -11,7 +11,8 @@ LOCK = threading.RLock()
 RECORD_NAME = 'data_location.json'
 JSON_NAMES = ('user_config.json','download_tasks.json','download_history.json','model_updates.json',
               'update_whitelist.json','todo_downloads.json','organize_log.json','browser_queue.json')
-DATA_NAMES = tuple(name+suffix for name in JSON_NAMES for suffix in ('','.bak')) + ('history_assets','detail_thumb_cache','gallery_cache','error.log')
+ARCHIVE_NAME = 'personal_archive.sqlite3'
+DATA_NAMES = tuple(name+suffix for name in JSON_NAMES for suffix in ('','.bak')) + ('history_assets','detail_thumb_cache','gallery_cache','error.log',ARCHIVE_NAME)
 
 def global_record_path():
     return Path(os.environ.get('LOCALAPPDATA') or (Path.home()/'.local/share'))/'CivitaiFreeToolWeb'/RECORD_NAME
@@ -79,6 +80,9 @@ def migrate(source,target,install_dir,replace_existing=False,use_global=False,sn
         if source in target.parents or target in source.parents:
             return {'ok':False,'msg':'数据目录不能与当前目录互相嵌套，请选独立文件夹'}
         if target.exists() and not target.is_dir():return {'ok':False,'msg':'目标是文件，不是目录'}
+        for folder in (source,target):
+            if any((folder/(ARCHIVE_NAME+suffix)).exists() for suffix in ('-journal','-wal','-shm')):
+                return {'ok':False,'msg':'个人档案数据库未关闭，请先关闭其他实例并重新打开个人档案后重试'}
         snapshot=snapshot or {}
         if any(name not in JSON_NAMES for name in snapshot):return {'ok':False,'msg':'无效的数据快照字段'}
         names=[name for name in DATA_NAMES if (source/name).exists() or name in snapshot]

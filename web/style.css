@@ -173,7 +173,7 @@ body {
   white-space: nowrap;
 }
 .btn:hover { background: var(--surface2); box-shadow: var(--shadow-hover); }
-.btn:active { transform: translateY(1px); }
+
 .btn:disabled { opacity: 1; background: var(--surface2); border-color: var(--border); color: var(--text-dim); cursor: not-allowed; box-shadow: none; }
 .btn-primary {
   background: var(--primary); border-color: var(--primary); color: var(--primary-fg);
@@ -198,7 +198,7 @@ body {
   color: #ffffff !important;
   box-shadow: 0 4px 14px rgba(229, 72, 77, 0.45);
 }
-#btnSaveSettings:active { transform: translateY(1px); }
+
 #btnSaveSettings:disabled { background: var(--danger); color: #ffffff !important; opacity: 0.6; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .tool-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

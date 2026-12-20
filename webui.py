@@ -1580,9 +1580,19 @@ class Api:
 
     def get_scan_rows(self):
         """精简行数据，以 JSON 字符串返回（规避 js_api 大 list 转换问题）"""
+        # 卡片只需要当前记录的角标。不要为了首次显示模型去遍历历史批次、
+        # 访问所有版本的文件或经 WebView2 传输完整版本列表。
+        items = (getattr(self, "_updates", None) or {}).get("items") or {}
+        badges = {
+            os.path.normcase(self._resolve_model_path(path)): record
+            for path, record in list(items.items()) if isinstance(record, dict)
+        } if isinstance(items, dict) else {}
+        fields = ("has_update", "other_base", "latest_name", "latest_base", "behind", "url")
         rows = []
         for r in self.mm_scan_state.get('rows', self.model_rows):
+            badge = badges.get(os.path.normcase(self._resolve_model_path(r.get("path")))) if badges else None
             rows.append({
+                "upd": {key: badge[key] for key in fields if key in badge} if badge is not None else None,
                 "path": r.get("path", ""), "name": r.get("name", ""),
                 "size": r.get("size", 0), "mtime": r.get("mtime") or 0,
                 "type": r.get("type", ""), "base": r.get("base", ""),
@@ -1597,6 +1607,16 @@ class Api:
                 "update": r.get("update", ""), "hash": r.get("hash", ""),
             })
         return json.dumps(rows, ensure_ascii=False)
+
+    def get_personal_archive(self, path):
+        import personal_archive
+        return personal_archive.access(self, path)
+
+    def save_personal_archive(self, path, token, fields):
+        import personal_archive
+        if not isinstance(token, str) or not token:
+            return {"ok": False, "error": "conflict"}
+        return personal_archive.access(self, path, token, fields)
 
     def get_model_detail(self, path):
         """Bounded metadata/preview cache; invalidate on sidecar, cover or gallery changes."""
@@ -1841,6 +1861,66 @@ class Api:
             return result
         except Exception:return {'ok':False,'msg':'生成数据不可用，保留原图参数；可打开 C站原图页查看'}
 
+    def preview_model_poster(self, path, design):
+        """Return one immutable PNG for both preview and export, without clipboard I/O."""
+        import base64, hashlib, model_poster
+        try:
+            path = self._resolve_model_path(path)
+            if not path or not self._selected_model_rows([path]):
+                return {'ok': False}
+            detail = json.loads(self.get_model_detail(path))
+            if not detail.get('ok'):
+                return {'ok': False}
+            data, cover, link = model_poster.compose(detail, design, self.cfg, self._detail_cache_path)
+            token = hashlib.sha256(data).hexdigest()
+            self._poster_preview = (token, data)
+            return {'ok': True, 'b64': base64.b64encode(data).decode('ascii'),
+                    'token': token, 'cover': cover, 'link': link}
+        except Exception:
+            return {'ok': False}
+
+    def export_model_poster(self, token, action):
+        import image_gallery
+        preview = getattr(self, '_poster_preview', None)
+        if not preview or preview[0] != token:
+            return {'ok': False}
+        if action == 'release':
+            self._poster_preview = None
+            return {'ok': True}
+        try:
+            if action == 'copy':
+                controller = getattr(self, '_window_appearance_controller', None)
+                form = getattr(getattr(controller, 'window', None), 'native', None)
+                if form is None:
+                    return {'ok': False, 'browser': True}
+                return {'ok': bool(image_gallery.copy_clipboard_image(preview[1], form.Handle.ToInt64()))}
+            if action == 'save':
+                if not webview.windows:
+                    return {'ok': False, 'browser': True}
+                result = webview.windows[0].create_file_dialog(webview.SAVE_DIALOG,
+                    save_filename='CFT-poster.png', file_types=('PNG (*.png)',))
+                if not result:
+                    return {'ok': False, 'canceled': True}
+                target = result[0] if isinstance(result, (list,tuple)) else result
+                if not str(target).lower().endswith('.png'):
+                    return {'ok': False}
+                self._write_export(target, preview[1])
+                return {'ok': True}
+        except Exception:
+            return {'ok': False}
+        return {'ok': False}
+
+    def _write_export(self, target, data):
+        import tempfile
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(target)), prefix='.cft-image-', suffix='.tmp')
+        try:
+            with os.fdopen(fd, 'wb') as f:
+                f.write(data)
+            os.replace(tmp, target)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+
     def share_model_card(self, path, labels=None, preview_thumbs=None):
         """Render A-layout locally; never claim clipboard success without a successful write."""
         import base64, model_share, image_gallery
@@ -1917,13 +1997,7 @@ class Api:
             if not result:return {'ok':False,'canceled':True,'msg':'已取消保存'}
             target=result[0] if isinstance(result,(list,tuple)) else result
             # 显式选择覆盖由系统保存对话框确认，先写临时文件避免中途留下损坏图片。
-            import tempfile
-            fd,tmp=tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(target)),prefix='.cft-image-',suffix='.tmp')
-            try:
-                with os.fdopen(fd,'wb') as f:f.write(data)
-                os.replace(tmp,target)
-            finally:
-                if os.path.exists(tmp):os.unlink(tmp)
+            self._write_export(target,data)
             return {'ok':True,'msg':'已保存原图片' if original else '已保存历史预览图（原图不可用）'}
         except Exception:return {'ok':False,'msg':'图片保存失败，请检查网络、文件权限或打开原图页下载'}
 
@@ -2018,6 +2092,15 @@ class Api:
     def get_version(self):
         """当前软件版本号（关于弹窗/更新说明用）"""
         return json.dumps({"ok": True, "version": APP_VERSION}, ensure_ascii=False)
+
+    def get_software_license(self):
+        """只读取当前程序随附的许可，不访问网络或工作目录。"""
+        root = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        try:
+            with open(os.path.join(root, "LICENSE"), encoding="utf-8") as f:
+                return f.read()
+        except (OSError, UnicodeError):
+            return ""
 
     def cleanup_img_cache(self, preview=True):
         """清理伪 C 站图片缓存：删除所有 <模型名>.images/ 目录（下载全部图片的产物）。

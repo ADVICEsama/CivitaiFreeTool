@@ -43,7 +43,7 @@ const server = require('../scripts/preview_endfield_settings.cjs');
       assert.equal(motion.frame,'2px');assert.match(motion.texture,/terrain-contours/);
       assert((await aligned()).error<1);
       const nav=await page.locator('.settings-nav').evaluate(el=>({display:getComputedStyle(el).display,columns:getComputedStyle(el).gridTemplateColumns.split(' ').length}));
-      assert.equal(nav.display,'grid');assert.equal(nav.columns,9);
+      assert.equal(nav.display,'grid');assert.equal(nav.columns,await page.evaluate(()=>SETTINGS_CATEGORIES.length));
       assert.equal(await page.locator('.settings-tab>span').first().evaluate(el=>getComputedStyle(el).position),'static');
       ok(`${theme} 黄块130ms水平平移，原图标文字布局不动、2px剪角和内容动画保留`);
     }

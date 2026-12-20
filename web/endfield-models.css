@@ -150,7 +150,7 @@ html[data-endfield=true] .ms-card[data-model-visible=false] .model-underlight:af
 }
 /* Model toolbar is a navigation/tool surface, deliberately not the global action-capsule style. */
 html[data-endfield=true] body #mmToolbar .ef-model-tool-button{display:inline-flex!important;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:30px;padding:5px 9px!important;border:0!important;border-radius:0!important;background:transparent!important;color:var(--text)!important;box-shadow:none!important;outline-offset:1px;clip-path:none}
-html[data-endfield=true] body #mmToolbar .ef-model-tool-button:hover{background:color-mix(in srgb,var(--text) 10%,transparent)!important}
+html[data-endfield=true] body #mmToolbar .ef-model-tool-button:hover:not(:disabled,[aria-disabled=true]){background:color-mix(in srgb,var(--text) 10%,transparent)!important}
 html[data-endfield=true] body #mmToolbar .ef-model-tool-button.btn-primary{background:var(--ef-yellow)!important;color:#252d16!important}
 html[data-endfield=true] body #mmToolbar .ef-model-tool-button>.ic{width:16px;height:16px}
 html[data-endfield=true] #mmToolbar .title-row{margin-bottom:12px}

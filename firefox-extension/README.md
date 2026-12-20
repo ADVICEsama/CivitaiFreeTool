@@ -1,5 +1,7 @@
 # CivitaiFreeTool 扩展 1.3.1 · Firefox
 
+个人可免费使用、修改和二次开发，限本人非商业自用。允许免费转载、网盘分享完整的官方原版，须保留署名和许可，不得捆绑或收费。修改版不得分发，商业及组织使用须另行授权。详见 [CFT-PL-2.0](https://github.com/ADVICEsama/CivitaiFreeTool/blob/main/LICENSE)。
+
 ## 安装 / 更新
 本 ZIP 未签名：打开 about:debugging → 此 Firefox → 临时载入附加组件，选择 manifest.json。重启后需再次临时加载；永久安装需 Mozilla 签名。
 

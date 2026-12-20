@@ -7,6 +7,18 @@
   const canvas = document.getElementById("bg");
   if (!canvas) return;
 
+  // Endfield renders its own terrain. Don't create a second WebGL surface
+  // or force layout from its mutation observers while #bg is invisible.
+  const root=document.documentElement;
+  const terrain=()=>!root.dataset.theme||root.dataset.theme.endsWith('_endfield');
+  if(terrain()){
+    canvas.dataset.loopRunning='false';
+    const wait=new MutationObserver(()=>{
+      if(!terrain()){wait.disconnect();start();}
+    });
+    wait.observe(root,{attributes:true,attributeFilter:['data-theme']});
+  }else start();
+  function start(){
   const gl = canvas.getContext("webgl", { antialias: true });
   if (!gl) {
     canvas.style.display = "none";
@@ -160,9 +172,10 @@
     if(!cap||ts-lastDraw>=1000/cap-.5){lastDraw=ts;gl.uniform1f(uTime,ts*.001);gl.uniform2f(uRes,canvas.width,canvas.height);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);}
     rafId=requestAnimationFrame(draw);
   }
-  function syncLoop(){running=!document.hidden&&!window.CFTMotion?.reduced()&&!window.CFTMotion?.paused()&&canvas.offsetParent!==null&&getComputedStyle(canvas).display!=='none'&&!document.getElementById('imageViewer');if(!running&&rafId){cancelAnimationFrame(rafId);rafId=0;}if(running&&!rafId)rafId=requestAnimationFrame(draw);canvas.dataset.loopRunning=String(running);}
+  function syncLoop(){running=!terrain()&&!document.hidden&&!window.CFTMotion?.reduced()&&!window.CFTMotion?.paused()&&canvas.offsetParent!==null&&getComputedStyle(canvas).display!=='none'&&!document.getElementById('imageViewer');if(!running&&rafId){cancelAnimationFrame(rafId);rafId=0;}if(running&&!rafId)rafId=requestAnimationFrame(draw);canvas.dataset.loopRunning=String(running);}
   window.addEventListener('cft:activity-changed',syncLoop);document.addEventListener('visibilitychange',syncLoop);window.addEventListener('cft:window-moving',syncLoop);window.addEventListener('cft:config-saved',syncLoop);window.addEventListener('cft:page-changed',syncLoop);
   new MutationObserver(syncLoop).observe(canvas,{attributes:true,attributeFilter:['style']});
   new MutationObserver(syncLoop).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme','data-ui-animations']});
   new MutationObserver(syncLoop).observe(document.body,{attributes:true,attributeFilter:['class'],childList:true});syncLoop();
+  }
 })();

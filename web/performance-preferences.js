@@ -5,13 +5,64 @@
  let backgroundMode='foreground';
  const paused=()=>backgroundMode==='hidden'||root.dataset.nativeWindowMoving==='true'&&root.dataset.pauseDragEffects!=='false';
  const effectiveFps=value=>backgroundMode==='background'?Math.min(Number(value)||360,10):Number(value);
+ // Only decorative canvases use this clock. Business timers run independently.
+ const pending=new Map(), lastPaint=new WeakMap();
+ let raf=0,wake=0,wakeAt=Infinity,painting=false;
+ function stopClock(){
+  if(raf)cancelAnimationFrame(raf);
+  if(wake)clearTimeout(wake);
+  raf=wake=0;wakeAt=Infinity;
+ }
+ function dueAt(fn,rate){
+  const limit=effectiveFps(rate);
+  return limit>0&&lastPaint.has(fn)?lastPaint.get(fn)+1000/limit:0;
+ }
+ function schedulePaint(){
+  if(painting)return;
+  if(!pending.size||paused()||document.hidden){stopClock();return;}
+  if(raf)return;
+  let next=Infinity;
+  for(const [fn,rate] of pending)next=Math.min(next,dueAt(fn,rate));
+  if(wake&&wakeAt<=next)return;
+  if(wake)clearTimeout(wake);
+  wake=0;wakeAt=Infinity;
+  // Sleep between sparse background frames instead of polling every display refresh.
+  const wait=next-performance.now()-12;
+  if(wait>4){
+   wakeAt=next;
+   wake=setTimeout(()=>{wake=0;wakeAt=Infinity;schedulePaint();},wait);
+  }else raf=requestAnimationFrame(paint);
+ }
+ function paint(now){
+  raf=0;
+  if(paused()||document.hidden)return;
+  painting=true;
+  try{
+   for(const [fn,rate] of [...pending]){
+    if(!pending.has(fn))continue;
+    const due=dueAt(fn,rate);
+    if(now+.6<due)continue;
+    pending.delete(fn);
+    const interval=1000/effectiveFps(rate);
+    lastPaint.set(fn,due&&now-due<interval*.5?due:now);
+    try{fn(now);}catch(error){console.error('CFT visual frame',error);}
+   }
+  }finally{painting=false;schedulePaint();}
+ }
+ function requestPaint(fn,rate){
+  pending.set(fn,rate);schedulePaint();
+ }
+ function cancelPaint(fn){
+  pending.delete(fn);lastPaint.delete(fn);schedulePaint();
+ }
+ window.addEventListener('cft:window-moving',schedulePaint);
  const backgroundAnimations=new Set();
  function syncActivity(){
   const hidden=document.hidden||root.dataset.nativeWindowHidden==='true';
   const focused=root.dataset.nativeWindowActive===undefined?document.hasFocus():root.dataset.nativeWindowActive==='true';
   const next=hidden?'hidden':focused?'foreground':'background';
   if(next===backgroundMode)return;
-  backgroundMode=next;root.dataset.effectActivity=next;
+  backgroundMode=next;root.dataset.effectActivity=next;stopClock();schedulePaint();
   if(next!=='foreground'){for(const a of document.getAnimations()){if(a.playState==='running'&&a.effect?.getComputedTiming().endTime===Infinity){backgroundAnimations.add(a);a.pause();}}}
   else {for(const a of backgroundAnimations){if(!reduced()&&!paused()&&a.playState==='paused'&&a.effect?.target?.isConnected)a.play();}backgroundAnimations.clear();}
   window.dispatchEvent(new CustomEvent('cft:activity-changed',{detail:{mode:next}}));
@@ -20,7 +71,31 @@
  window.addEventListener('focus',syncActivity);window.addEventListener('blur',syncActivity);
  window.addEventListener('cft:native-activity',syncActivity);
  window.addEventListener('cft:ui-ready',syncActivity);
- const reduced=()=>root.dataset.uiAnimations==='false'||matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+ const reduced=()=>root.dataset.uiAnimations==='false'||root.dataset.performanceProfile==='low'||motionPreference.matches;
+ // Short, non-blocking reveals only on explicit changes, never on scroll or data refresh.
+ const reveals=new Map();
+ function cancelReveal(channel){
+   reveals.get(channel)?.cancel();
+   reveals.delete(channel);
+ }
+ function reveal(channel,target){
+   cancelReveal(channel);
+   if(!target?.isConnected||!target.animate||reduced()||document.hidden||root.dataset.endfield!=='true')return;
+   const animation=target.animate([{opacity:.74},{opacity:1}],{
+     id:'cft-reveal-'+channel,duration:130,easing:'cubic-bezier(.2,.8,.2,1)'
+   });
+   reveals.set(channel,animation);
+   animation.onfinish=animation.oncancel=()=>{
+     if(reveals.get(channel)===animation)reveals.delete(channel);
+   };
+ }
+ function settleReveals(){
+   if(reduced()||document.hidden)for(const channel of reveals.keys())cancelReveal(channel);
+ }
+ motionPreference.addEventListener('change',settleReveals);
+ document.addEventListener('visibilitychange',settleReveals);
+ new MutationObserver(settleReveals).observe(root,{attributes:true,attributeFilter:['data-performance-profile','data-ui-animations']});
  function sync(cfg){window.cftEffectsFpsLimit=Number(cfg.effects_fps_limit??60);root.dataset.pauseDragEffects=String(cfg.pause_effects_while_dragging!==false);root.dataset.uiAnimations=String(cfg.ui_animations!==false);root.dataset.performanceProfile=cfg.performance_profile||'custom';root.dataset.terrainPixelRatio=String(cfg.terrain_pixel_ratio||1.5);if(reduced())for(const a of document.getAnimations()){if(a.playState!=='running')continue;try{const end=a.effect?.getComputedTiming().endTime;if(Number.isFinite(end))a.finish();else a.pause();}catch{}}}
  async function savePatch(patch){saving=true;try{const ok=await api.call('save_config',patch);if(!ok)throw Error('save');Object.assign(state.cfg,patch);sync(state.cfg);applyUiAppearance();window.CFTEndfield?.reset();window.dispatchEvent(new CustomEvent('cft:config-saved',{detail:patch}));for(const [k,v] of Object.entries(patch)){const e=document.querySelector('#settingsForm [data-key="'+k+'"]');if(e){e.type==='checkbox'?e.checked=!!v:e.value=v;if(typeof markSettingSaved==='function')markSettingSaved(k);}}window.CFTEndfieldSettings?.refresh();setStatus('性能设置已保存');return true;}catch{for(const k of Object.keys(patch)){const e=document.querySelector('#settingsForm [data-key="'+k+'"]');if(e)e.type==='checkbox'?e.checked=state.cfg[k]!==false:e.value=state.cfg[k]??'custom';}setStatus('性能设置保存失败，原设置未改变');return false;}finally{saving=false;}}
  let saveQueue=Promise.resolve();function applyPatch(patch){const result=saveQueue.then(()=>savePatch(patch));saveQueue=result.catch(()=>{});return result;}
@@ -36,6 +111,6 @@
  const dragAnimations=new Set();
  window.addEventListener('cft:window-moving',()=>{if(paused()){for(const a of document.getAnimations()){if(a.playState==='running'){dragAnimations.add(a);a.pause();}}}else{for(const a of dragAnimations){if(!reduced()&&a.playState==='paused'&&a.effect?.target?.isConnected)a.play();}dragAnimations.clear();}});
  const ob=document.querySelector('#obMask');if(ob)new MutationObserver(schedule).observe(ob,{attributes:true,attributeFilter:['style','class','hidden']});
- window.CFTMotion={reduced,paused,effectiveFps,activity:()=>backgroundMode,sync,applyPatch,applyProfile,open,presets};window.addEventListener('cft:ui-ready',schedule);
+ window.CFTMotion={requestPaint,cancelPaint,reduced,paused,effectiveFps,activity:()=>backgroundMode,sync,applyPatch,applyProfile,open,presets,reveal,cancelReveal};window.addEventListener('cft:ui-ready',schedule);
  document.addEventListener('mousedown',e=>{if(e.button!==0||root.dataset.windowButtons!=='true'||!e.target.closest?.('.pywebview-drag-region')||e.target.closest('button,input,select,textarea,a,[role=button]'))return;e.preventDefault();e.stopImmediatePropagation();api.call('window_begin_move').then(r=>{if(r?.ok===false)setStatus(r.msg||'原生拖动暂不可用');}).catch(()=>setStatus('原生拖动失败，请重试'));},true);window.addEventListener('cft:config-saved',()=>{sync(state.cfg);schedule();});
 })();

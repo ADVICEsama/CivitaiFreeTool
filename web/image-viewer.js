@@ -68,6 +68,7 @@ function displayViewerEntry(v,c,entry,memory){
   const source=memory?'内存缓存：直接复用已解码图片':entry.full.cache_hit?'本地缓存：读取与解码完成':'首次加载完成';
   v.root.querySelector('#ivStatus').textContent=source+(entry.full.original_available===false?'；仅有预览，来源原图不可用':entry.full.preview_limited?'；预览限制 4096 px，保存仍使用来源文件':'；滚轮直接缩放图片');
   v.root.dataset.imageSource=memory?'memory':entry.full.cache_hit?'disk':'first';
+  if(current!==entry.image)window.CFTMotion?.reveal?.('preview',entry.image);
 }
 
 const viewerInkCanvas=document.createElement('canvas').getContext('2d'),viewerInkMetrics=new Map();
@@ -75,6 +76,7 @@ function viewerPercent(button,text){let span=button.querySelector('.iv-percent-i
 
 const imageText = value => value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value,null,2);
 function closeImageViewer() {
+  window.CFTMotion?.cancelReveal?.('preview');
   imageViewerRequest++;
   document.getElementById("ivContext")?.remove();
   if (!imageViewer) return;
@@ -226,7 +228,7 @@ function setViewerZoom(zoom,anchor=null,immediate=false){
   const draw=now=>{
     if(imageViewer!==v)return;
     const progress=Math.max(0,Math.min(1,(now-start)/duration));
-    v.zoom=immediate?v.targetZoom:fromZoom+(v.targetZoom-fromZoom)*viewerEaseOut(progress);
+    v.zoom=immediate||document.hidden||window.CFTMotion?.reduced()?v.targetZoom:fromZoom+(v.targetZoom-fromZoom)*viewerEaseOut(progress);
     if(progress===1)v.zoom=v.targetZoom;
     const width=fit*v.zoom,height=width*(v.full?.height||img.naturalHeight||1)/(v.full?.width||img.naturalWidth||1);
     img.style.width=width+'px';

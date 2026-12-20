@@ -11,10 +11,30 @@
  function queueCovers(){if(!coverFrame)coverFrame=requestAnimationFrame(()=>{coverFrame=0;fillRowCovers();});}
  function setCover(row,src){if(src){row.style.setProperty('--rp-row-cover','url('+JSON.stringify(src)+')');row.classList.add('rp-has-cover');}else{row.style.removeProperty('--rp-row-cover');row.classList.remove('rp-has-cover');}}
  function fillRowCovers(){
-  if(!$r('#page-reverse')?.classList.contains('active'))return;
-  const queued=[],bounds=$r('.rp-wrap').getBoundingClientRect();
-  for(const row of $r('#rpTable tbody').querySelectorAll('tr[data-path]')){const r=(state.rpRows||[]).find(r=>r.path===row.dataset.path);if(!r)continue;const key=JSON.stringify([r.path,r.status]),cached=state.coverCache.get(r.path)||rowCovers.get(key);if(cached){setCover(row,cached);continue;}const rect=row.getBoundingClientRect();if(rowCovers.has(key)||coverPending.has(key)||rect.bottom<bounds.top||rect.top>bounds.bottom)continue;coverPending.add(key);queued.push({path:r.path,key});}
-  for(let i=0;i<queued.length;i+=40){const batch=queued.slice(i,i+40);Promise.resolve(api.call('get_covers',batch.map(r=>r.path),480)).then(result=>{const covers=typeof result==='string'?JSON.parse(result):result||{};for(const r of batch){const b64=String(covers[r.path]||'');rowCovers.set(r.key,/^[A-Za-z0-9+/=\r\n]+$/.test(b64)?'data:image/jpeg;base64,'+b64:'');}while(rowCovers.size>600)rowCovers.delete(rowCovers.keys().next().value);if(ready)for(const row of $r('#rpTable tbody').querySelectorAll('tr[data-path]')){const r=(state.rpRows||[]).find(r=>r.path===row.dataset.path);if(r)setCover(row,state.coverCache.get(r.path)||rowCovers.get(JSON.stringify([r.path,r.status])));}}).catch(()=>batch.forEach(r=>rowCovers.set(r.key,''))).finally(()=>batch.forEach(r=>coverPending.delete(r.key)));}
+  if(coverPending.size||!$r('#page-reverse')?.classList.contains('active'))return;
+  const rows=new Map((state.rpRows||[]).map(r=>[r.path,r])),queued=[];
+  // IntersectionObserver already computed the viewport. Avoid a read/write
+  // layout flush and a linear inventory search for every single row.
+  for(const row of observed){
+   if(row.dataset.rpVisible!=='true')continue;
+   const r=rows.get(row.dataset.path);if(!r)continue;
+   const key=JSON.stringify([r.path,r.status]),cached=state.coverCache.get(r.path)||rowCovers.get(key);
+   if(cached){setCover(row,cached);continue;}
+   if(rowCovers.has(key)||coverPending.has(key))continue;
+   coverPending.add(key);queued.push({path:r.path,key});
+   if(queued.length===4)break;
+  }
+  if(!queued.length)return;
+  Promise.resolve(api.call('get_covers',queued.map(r=>r.path),480)).then(result=>{
+   const covers=typeof result==='string'?JSON.parse(result):result||{};
+   for(const r of queued){
+    const b64=String(covers[r.path]||'');
+    rowCovers.set(r.key,/^[A-Za-z0-9+/=\r\n]+$/.test(b64)?'data:image/jpeg;base64,'+b64:'');
+   }
+   while(rowCovers.size>600)rowCovers.delete(rowCovers.keys().next().value);
+  }).catch(()=>queued.forEach(r=>rowCovers.set(r.key,''))).finally(()=>{
+   queued.forEach(r=>coverPending.delete(r.key));queueCovers();
+  });
  }
  function matches(r){return phase==='all'||phaseOf(r)===phase;}
  function setup(){
@@ -40,7 +60,8 @@
   if(!ready)return;const counts={all:rows.length,wait:0,run:0,ok:0,err:0};rows.forEach(r=>counts[phaseOf(r)]++);
   for(const b of $r('#rpPhaseTabs').children){const on=b.dataset.rpPhase===phase;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;b.querySelector('small').textContent=counts[b.dataset.rpPhase];}
   text('#rpQueueCount',shown.length+' / '+rows.length);
-  for(const row of $r('#rpTable tbody').querySelectorAll('tr[data-path]')){const data=shown.find(r=>r.path===row.dataset.path);row.tabIndex=0;row.dataset.rpStatus=phaseOf(data);row.setAttribute('aria-label',base(data.path)+' · '+(data.status||'待反查'));row.setAttribute('aria-selected',String(rpChecked.has(data.path)));row.classList.toggle('rp-current',row.dataset.path===activePath);const cell=row.querySelector('.c-file');if(!cell.querySelector('.rp-mission-mark'))cell.insertAdjacentHTML('afterbegin',missionMarkup(data,'rp-list-mission'));cell.querySelector('.rp-mission-mark').dataset.missionState=missionState(data);row.cells[3].classList.add('rp-status-cell');}
+  const byPath=new Map(shown.map(r=>[r.path,r]));
+  for(const row of $r('#rpTable tbody').querySelectorAll('tr[data-path]')){const data=byPath.get(row.dataset.path);if(!data)continue;row.tabIndex=0;row.dataset.rpStatus=phaseOf(data);row.setAttribute('aria-label',base(data.path)+' · '+(data.status||'待反查'));row.setAttribute('aria-selected',String(rpChecked.has(data.path)));row.classList.toggle('rp-current',row.dataset.path===activePath);const cell=row.querySelector('.c-file');if(!cell.querySelector('.rp-mission-mark'))cell.insertAdjacentHTML('afterbegin',missionMarkup(data,'rp-list-mission'));cell.querySelector('.rp-mission-mark').dataset.missionState=missionState(data);row.cells[3].classList.add('rp-status-cell');}
   const currentNodes=new Set($r('#rpTable tbody').querySelectorAll('tr[data-path]'));for(const row of observed)if(!currentNodes.has(row)){visibleRows.unobserve(row);observed.delete(row);}for(const row of currentNodes)if(!observed.has(row)){visibleRows.observe(row);observed.add(row);}queueCovers();
   if(!shown.some(r=>r.path===activePath)){activePath=shown[0]?.path||'';loadedKey='';requestId++;}
   $r('#rpInspector').hidden=false;
