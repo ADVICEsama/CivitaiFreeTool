@@ -2,7 +2,8 @@
 
 python scripts/benchmark_desktop.py <baseline-folder> <candidate-folder> --runs 5
 Defaults to synthetic models. For a trusted local library with at least 8 covers:
-    --models-dir <directory> [--repeat-warm] [--verify-covers]
+    --models-dir <directory> [--repeat-warm] [--verify-covers] [--maximize]
+    [--dense] [--view grid] [--fast-first] [--sweep-ms 3200]
 This scans the folder in place, without copying model weights. The settings,
 download target and thumbnail cache are disposable, not the installed ones.
 """
@@ -47,6 +48,10 @@ addEventListener("cft:ui-ready", async () => {
       if(report.eight && report.gallery && t-start>=1200)break;
     }
     report.count=state.models.length;
+    report.finalWidth=innerWidth; report.finalHeight=innerHeight;
+    report.view=state.mmView;
+    report.columns=mmMasonryColumns(root);
+    report.mounted=root.querySelectorAll('.ms-img').length;
     report.maxGap=Math.round(Math.max(...gaps));
     report.stalls=gaps.filter(n=>n>50).length;
     // A scroller reaching the bottom says nothing about the pixels inside.
@@ -67,7 +72,9 @@ addEventListener("cft:ui-ready", async () => {
     if (STRESS_LIBRARY) for(const card of root.children) observe.observe(card);
     const totals={scroll:[0,0],sweep:[0,0]};
     if (VERIFY_COVERS) totals.traverse=[0,0];
+    report.peakVisible=0;
     function sample(which) {
+      report.peakVisible=Math.max(report.peakVisible,visible.size);
       for (const card of visible) {
         totals[which][0]++;
         if(!loaded(card)) totals[which][1]++;
@@ -75,12 +82,15 @@ addEventListener("cft:ui-ready", async () => {
     }
     const scroll=[];
     await frame(); last=now();
-    for(let i=1;i<=80;i++){
-      vp.scrollTop=i*34;
-      await frame();const t=now();scroll.push(t-last);last=t;
-      if(STRESS_LIBRARY) sample('scroll');
+    if(!FAST_FIRST){
+      for(let i=1;i<=80;i++){
+        vp.scrollTop=i*34;
+        await frame();const t=now();scroll.push(t-last);last=t;
+        if(STRESS_LIBRARY) sample('scroll');
+      }
+      report.scrollMax=Math.round(Math.max(...scroll));
+      report.scroll95=Math.round(scroll.sort((a,b)=>a-b)[75]);
     }
-    report.scroll95=Math.round(scroll.sort((a,b)=>a-b)[75]);
     if (STRESS_LIBRARY) {
       report.covered=covered.size;
       const sweep=[];
@@ -107,8 +117,9 @@ addEventListener("cft:ui-ready", async () => {
         report[at+'Missing']=inView.filter(card=>!loaded(card)).length;
         if(at==='bottom') report.bottom=vp.scrollTop>0 && vp.scrollTop>=vp.scrollHeight-vp.clientHeight-2;
       }
-      await settle('stop');
-      if (VERIFY_COVERS) {
+      if(!FAST_FIRST)await settle('stop');
+      report.scrollDuration=Math.round(scroll.reduce((a,b)=>a+b,0));
+      if (VERIFY_COVERS && !FAST_FIRST) {
         // Do not turn coverage into a pass just by waiting at each step.
         // Continue the normal scroll all the way to the bottom before the
         // stress sweep warms the library, without waiting for image loads.
@@ -125,15 +136,30 @@ addEventListener("cft:ui-ready", async () => {
         report.traverseEnd=vp.scrollTop>=vp.scrollHeight-vp.clientHeight-2;
         await settle('traverseStop');
       }
-      for (let i=0;i<=160;i++) {
-        vp.scrollTop=(vp.scrollHeight-vp.clientHeight)*(1-Math.abs(i-80)/80);
-        await frame();
-        if(i) {
-          sweep.push(now()-last);
+      // Frame-count sweeps measure throughput but travel faster on faster builds.
+      // For equal-velocity comparisons, use elapsed time in both directions.
+      vp.scrollTop=0;
+      await frame();
+      const duration=SWEEP_MS;
+      for (const down of [true,false]) {
+        const begin=now();
+        last=begin;
+        for (let i=1;;i++) {
+          const progress=duration?Math.min(1,(last-begin)/duration):i/80;
+          vp.scrollTop=(vp.scrollHeight-vp.clientHeight)*(down?progress:1-progress);
+          await frame();
+          const current=now();
+          sweep.push(current-last);
+          last=current;
           sample('sweep');
+          if(progress>=1)break;
         }
-        if(i===80) await settle('bottom');
-        last=now();
+        if(down) {
+          [report.downSamples,report.downBlanks]=totals.sweep;
+          report.downDuration=Math.round(last-begin);
+          report.downFrames=sweep.length;
+          await settle('bottom');
+        }
       }
       await settle('top');
       if (VERIFY_COVERS) {
@@ -183,11 +209,13 @@ addEventListener("cft:ui-ready", async () => {
         report[which+'Samples']=total;
         report[which+'Blanks']=missing;
       }
-      report.sweep95=Math.round(sweep.sort((a,b)=>a-b)[151]);
-      report.sweepMax=Math.round(sweep[159]);
+      report.sweep95=Math.round(sweep.sort((a,b)=>a-b)[Math.ceil(sweep.length*.95)-1]);
+      report.sweepMax=Math.round(sweep[sweep.length-1]);
       report.sweepStalls=sweep.filter(n=>n>50).length;
       const changes=[];
-      for (const view of ['grid','masonry','grid','masonry']) {
+      const order=['grid','masonry','grid','masonry'];
+      if(report.view==='grid')order.reverse();
+      for (const view of order) {
         const before=now();
         mmSetView(view);
         await frame(); await frame();
@@ -232,7 +260,28 @@ def close_sample(pid):
     user.EnumWindows(close, 0)
 
 
-def measure(src, home, models, expected=415, stress=False, verify=False):
+def maximize_sample(pid):
+    """Maximize only the benchmark process, not an existing desktop window."""
+    user = ctypes.windll.user32
+
+    @ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p)
+    def show(hwnd, _):
+        owner = ctypes.c_ulong()
+        window = ctypes.c_void_p(hwnd)
+        user.GetWindowThreadProcessId(window, ctypes.byref(owner))
+        if owner.value == pid and user.IsWindowVisible(window):
+            title = ctypes.create_unicode_buffer(128)
+            user.GetWindowTextW(window, title, len(title))
+            if title.value == 'CivitaiFreeTool':
+                user.ShowWindowAsync(window, 3)
+                return 0
+        return 1
+
+    return not user.EnumWindows(show, 0)
+
+
+def measure(src, home, models, expected=415, stress=False, verify=False, maximize=False,
+            view="waterfall", dense=False, fast_first=False, sweep_ms=0):
     exe = home / 'CivitaiFreeToolWeb.exe'
     shutil.copy2(src / exe.name, exe)
     shutil.copytree(src / '_internal', home / '_internal')
@@ -241,15 +290,19 @@ def measure(src, home, models, expected=415, stress=False, verify=False):
     assert html.count('<head>') == 1
     probe = PROBE.replace('EXPECTED_COUNT', str(expected)).replace('STRESS_LIBRARY', json.dumps(stress))
     probe = probe.replace("VERIFY_COVERS", json.dumps(verify))
+    probe = probe.replace("FAST_FIRST", json.dumps(fast_first)).replace("SWEEP_MS", str(sweep_ms))
     index.write_text(html.replace('<head>', '<head>' + probe), encoding='utf8')
     downloads = home / 'downloads'
     downloads.mkdir()
     cfg = dict(default_page='models', model_toolbar_locked=True, masonry_card_width=170,
                model_pagination=False, models_dirs=[str(models)], performance_prompt_version=99,
                theme='dark_endfield', ui_zoom=110, performance_profile='extreme', effects_fps_limit=0,
-               terrain_pixel_ratio=2, show_fps=True, default_view='waterfall', onboarding_done=True,
+               terrain_pixel_ratio=2, show_fps=True, default_view=view, onboarding_done=True,
                browser_fallback_enabled=False, close_action='exit', download_dir=str(downloads),
                models_dir=str(models))
+    if dense:
+        cfg.update(model_grid_size=100, masonry_card_width=140, masonry_info_mode='fade',
+                   masonry_overlay_size='full')
     (home / 'user_config.json').write_text(json.dumps(cfg), encoding='utf8')
     env = dict(os.environ, LOCALAPPDATA=str(home), APPDATA=str(home), USERPROFILE=str(home),
                CFT_NO_BROWSER_OPEN='1')
@@ -259,10 +312,13 @@ def measure(src, home, models, expected=415, stress=False, verify=False):
     start = time.monotonic()
     proc = subprocess.Popen([str(exe), '--window'], env=env, cwd=home)
     shown = None
+    maximized = False
     try:
         while proc.poll() is None and time.monotonic()-start < (165 if verify else 70 if stress else 40):
             if not shown and log.exists() and 'native window shown' in log.read_text('utf8', errors='replace'):
                 shown = round((time.monotonic()-start)*1000)
+            if maximize and shown and not maximized:
+                maximized = maximize_sample(proc.pid)
             if error.exists():
                 tail = error.read_text('utf8', errors='replace').partition('BENCHDONE')[2]
                 if '{' in tail:
@@ -273,10 +329,16 @@ def measure(src, home, models, expected=415, stress=False, verify=False):
                         continue
                     if not shown or data.get('count') != expected or data.get('error') or not data.get('eight'):
                         raise RuntimeError(data)
-                    if stress and not all(data.get(k) for k in (
-                        'bottom', 'gallery', 'scrollSamples', 'sweepSamples', 'stopCount', 'bottomCount', 'topCount'
-                    )):
+                    required = ['bottom', 'gallery', 'sweepSamples', 'bottomCount', 'topCount']
+                    if not fast_first:
+                        required.extend(['scrollSamples', 'stopCount'])
+                    if data.get('view') != ('grid' if view == 'grid' else 'masonry'):
+                        raise RuntimeError('Unexpected model view')
+                    if stress and not all(data.get(k) for k in required):
                         raise RuntimeError(data)
+                    if maximize and (not maximized or data['width'] != data['finalWidth'] or
+                                     data['height'] != data['finalHeight']):
+                        raise RuntimeError('Window not maximized before UI readiness')
                     data['shown'] = shown
                     for key in ('ready', 'gallery', 'first', 'eight'):
                         data[key] -= epoch
@@ -292,6 +354,11 @@ def measure(src, home, models, expected=415, stress=False, verify=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('builds', type=Path, nargs='+')
+    parser.add_argument('--view', choices=('waterfall', 'grid'), default='waterfall')
+    parser.add_argument('--dense', action='store_true', help='100px grid, 140px masonry, full hover overlay')
+    parser.add_argument('--fast-first', action='store_true', help='Start with the fast sweep; no normal scroll first')
+    parser.add_argument('--sweep-ms', type=int, default=0, help='Time per scroll direction in ms instead of 80 frames')
+    parser.add_argument('--maximize', action='store_true', help='Maximize before the first page render')
     parser.add_argument('--runs', type=int, default=5)
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--large', action='store_true')
@@ -299,6 +366,10 @@ def main():
     parser.add_argument('--repeat-warm', action='store_true', help='Repeat each sample with only its generated thumbnails')
     parser.add_argument('--verify-covers', action='store_true', help='Measure a full-length scroll, then stop and decode every covered card')
     args = parser.parse_args()
+    if args.sweep_ms and (not 100 <= args.sweep_ms <= 15000 or not args.models_dir):
+        parser.error('--sweep-ms requires --models-dir and 100..15000 ms')
+    if args.fast_first and not args.models_dir:
+        parser.error('--fast-first requires --models-dir')
     if args.verify_covers and not args.models_dir:
         parser.error('--verify-covers requires --models-dir')
     if os.name != 'nt':
@@ -330,10 +401,11 @@ def main():
                     home = Path(tempfile.mkdtemp(dir=root))
                     if warm:
                         shutil.copytree(previous / 'detail_thumb_cache', home / 'detail_thumb_cache')
-                    data = measure(src.resolve(), home, models, expected, real, args.verify_covers)
+                    data = measure(src.resolve(), home, models, expected, real, args.verify_covers, args.maximize,
+                                   args.view, args.dense, args.fast_first, args.sweep_ms)
                     print(json.dumps(dict(run=run+1, build=src.parent.name, large=args.large,
                                           library=real, warm=bool(warm), **data)), flush=True)
-                    if args.verify_covers and not data.get('traverseEnd'):
+                    if args.verify_covers and not args.fast_first and not data.get('traverseEnd'):
                         raise RuntimeError('Full-length scroll timed out')
                     if args.verify_covers and data.get('checked') != data.get('covered'):
                         raise RuntimeError('Not all local covers decoded')

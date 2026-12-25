@@ -50,6 +50,16 @@ const server=require('../scripts/preview_endfield_settings.cjs');
     assert(counts[1]<150&&counts[2]<=counts[1],'offscreen subtrees or observers retained: '+counts);
   };
   await checkWindow();
+  // A hover-only caption may be deferred, but must have its normal
+  // wrapping and title measurements on pointer and keyboard reveal.
+  const cards=page.locator('#mmMasonry>.ms-card[data-model-visible=true]');
+  for(const [i,reveal] of [[0,'hover'],[1,'focus']]){
+    const card=cards.nth(i);
+    await card[reveal]();
+    await card.locator('.ms-titles[data-name-room]').waitFor({state:'attached',timeout:2500});
+  }
+  await page.mouse.move(0,0);
+  await page.evaluate(()=>document.activeElement.blur());
   // The pinned inner scroller must not clip the thumbnail preload band.
   await page.waitForFunction(()=>{
     const bottom=document.getElementById('mmMasonryViewport').getBoundingClientRect().bottom;

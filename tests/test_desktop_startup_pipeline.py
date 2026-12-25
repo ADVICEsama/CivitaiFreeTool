@@ -180,6 +180,53 @@ class DesktopPipelineTests(unittest.TestCase):
             api.get_covers(["visible"], 1024, ["future"])
             read.assert_called_once_with("visible", "cover", 1024)
 
+    @patch('webui.os.cpu_count', return_value=16)
+    def test_native_warming_validates_scope_and_uses_same_disk_thumbnail(self, _):
+        api = self.client
+        path = self.root/'封面 #1.safetensors'
+        cover = path.with_suffix('.cover.png')
+        Image.new('RGB', (330, 600), 'green').save(cover)
+        model = str(path)
+        api.mm_scan_state['rows'] = [dict(path=model, has_cover=True)]
+        self.assertIsNone(api.warm_gallery([model], 320))  # balanced
+        api.cfg['performance_profile'] = 'extreme'
+        self.assertIsNone(api.warm_gallery([model], 768))
+        with patch('webui._cover_for', return_value=str(cover)) as resolve:
+            urls = api.warm_gallery([model, 'not-in-scan', model], 320)
+            resolve.assert_called_once_with(model)
+            self.assertIsNone(urls['not-in-scan'])
+            cached, = (self.root/'detail_thumb_cache').glob('cov-*.jpg')
+            self.assertEqual(urls[model], cached.as_uri())
+            self.assertEqual(cached.read_bytes(), base64.b64decode(json.loads(api.get_covers([model], 320))[model]))
+            with patch.object(api, '_queue_gallery_thumb', side_effect=AssertionError('redundant decode')):
+                self.assertEqual(api.warm_gallery([model], 320), {model: cached.as_uri()})
+            cover.write_bytes(b'damaged')
+            self.assertIsNone(api.warm_gallery([model], 320)[model])
+
+    @patch('webui.os.cpu_count', return_value=16)
+    def test_slow_image_does_not_block_next_visible_batch(self, _):
+        api = self.client
+        api.cfg['performance_profile'] = 'extreme'
+        paths = [str(self.root/f'{i}.safetensors') for i in range(40)]
+        api.mm_scan_state['rows'] = [dict(path=p, has_cover=True) for p in paths]
+        for path in paths:
+            Image.new('RGB', (48, 48), 'blue').save(Path(path).with_suffix('.cover.png'))
+        release = threading.Event()
+        original = api._read_cover_thumb
+
+        def read(p, *args):
+            if p == paths[0]:
+                release.wait(5)
+            return original(p, *args)
+
+        with patch.object(api, '_read_cover_thumb', side_effect=read):
+            try:
+                result = api.warm_gallery(paths, 320)
+                self.assertNotIn(paths[0], result)
+                self.assertTrue(any(result.values()))
+            finally:
+                release.set()
+
     def test_worker_budget_and_failure_isolation(self):
         barrier = threading.Barrier(2)
         workers = set()

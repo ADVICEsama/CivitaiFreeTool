@@ -2893,10 +2893,19 @@ class Api:
             while len(cache) > 2048 or self._cover_bytes > 96 * 1024 * 1024:
                 self._cover_bytes -= len(cache.pop(next(iter(cache))))
 
+    @staticmethod
+    def _gallery_cache_file(cover, key):
+        import hashlib
+        size = key[-1]
+        directory = os.path.join(config.APP_DIR, "detail_thumb_cache")
+        signature = "%s|%d|%d|%d" % (os.path.normcase(os.path.abspath(cover)), *key[1:])
+        name = "cov-%d-%s.jpg" % (size, hashlib.sha1(signature.encode("utf-8")).hexdigest()[:32])
+        cached = os.path.join(directory, name)
+        return directory, cached
+
     def _read_cover_thumb(self, p, cover, size):
         """Resolve the original on the caller, run independent disk/decode work in the pool."""
         import base64
-        import hashlib
         import io
         if not cover:
             return None
@@ -2907,10 +2916,7 @@ class Api:
             if hit:
                 self._cover_cache[key] = hit
                 return hit
-        directory = os.path.join(config.APP_DIR, "detail_thumb_cache")
-        signature = "%s|%d|%d|%d" % (os.path.normcase(os.path.abspath(cover)), *key[1:])
-        name = "cov-%d-%s.jpg" % (size, hashlib.sha1(signature.encode("utf-8")).hexdigest()[:32])
-        cached = os.path.join(directory, name)
+        directory, cached = self._gallery_cache_file(cover, key)
         try:
             with open(cached, "rb") as fh:
                 raw = fh.read()
@@ -2978,15 +2984,8 @@ class Api:
             job.add_done_callback(finished)
             return job
 
-    def get_covers(self, paths, size=64, ahead=None):
-        """Return the requested batch only; warm a bounded window without waiting for it."""
+    def _ensure_gallery_pool(self):
         from concurrent.futures import ThreadPoolExecutor
-        if not hasattr(self, "_cover_cache_lock"):
-            self._cover_cache_lock = threading.RLock()
-        try:
-            size = max(64, min(1280, int(size)))
-        except (TypeError, ValueError):
-            size = 64
         with self._cover_cache_lock:
             if not hasattr(self, "_cover_pool"):
                 self._cover_write_lock = threading.Lock()
@@ -2994,10 +2993,84 @@ class Api:
                 cores = os.cpu_count() or 2
                 workers = 2
                 if cores >= 8 and profile in ("high", "extreme"):
-                    workers = 6 if profile == "extreme" and cores >= 12 else 4
-                self._cover_lookahead = workers + 2 if workers > 2 else 0
+                    workers = min(10, cores - 6) if profile == "extreme" and cores >= 12 else 4
+                self._cover_lookahead = min(8, workers + 2) if workers > 2 else 0
+                self._cover_prefetch_workers = max(1, workers - 1)
                 self._cover_pending = {}
                 self._cover_pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="cft-gallery")
+
+    def warm_gallery(self, paths, size):
+        """Prepare a short run of local cards; send file URLs, not a large base64 reply."""
+        if (not isinstance(paths, list) or not isinstance(size, int) or not 320 <= size <= 512
+                or self.cfg.get('performance_profile') not in ('extreme', 'high')):
+            return None
+        self._ensure_gallery_pool()
+        if not self._cover_lookahead:
+            return None
+        from concurrent.futures import FIRST_COMPLETED, wait
+        from pathlib import Path
+        scan = self.mm_scan_state
+        # Only accept paths from this scan. Limit speculative work so new
+        # viewport requests can take the next free workers after a jump.
+        wanted = dict.fromkeys(p for p in paths[:64] if isinstance(p, str))
+        available = {row['path'] for row in scan.get('rows', ()) if row.get('has_cover')}
+        running, urls = {}, {}
+        deadline = time.monotonic() + .12
+
+        def collect():
+            finished, _ = wait(running, return_when=FIRST_COMPLETED)
+            for future in finished:
+                path, cache_file = running.pop(future)
+                urls[path] = None  # Normal reads handle failures and memory-only hits.
+                try:
+                    if future.result() and os.path.isfile(cache_file):
+                        urls[path] = Path(cache_file).as_uri()
+                except Exception:
+                    continue
+
+        for path in wanted:
+            if self.mm_scan_state is not scan:
+                return {}
+            if path not in available:
+                urls[path] = None
+                continue
+            while len(running) >= self._cover_prefetch_workers:
+                collect()
+            # Don't hold ready pictures hostage to an outlier. The next
+            # request picks up unfinished futures or their atomic disk hits.
+            if urls and (len(urls) >= 16 or time.monotonic() >= deadline):
+                return urls
+            urls[path] = None
+            try:
+                cover = _cover_for(path)
+                if not cover:
+                    continue
+                stat = os.stat(cover)
+                key = (path, stat.st_mtime_ns, stat.st_size, size)
+                _, cached = self._gallery_cache_file(cover, key)
+                if os.path.isfile(cached):
+                    urls[path] = Path(cached).as_uri()
+                    continue
+                future = self._queue_gallery_thumb(path, cover, size)
+                del urls[path]
+                running[future] = (path, cached)
+            except (OSError, ValueError):
+                continue
+        while running:
+            collect()
+            if urls and time.monotonic() >= deadline:
+                break
+        return urls
+
+    def get_covers(self, paths, size=64, ahead=None):
+        """Return the requested batch only; warm a bounded window without waiting for it."""
+        if not hasattr(self, "_cover_cache_lock"):
+            self._cover_cache_lock = threading.RLock()
+        try:
+            size = max(64, min(1280, int(size)))
+        except (TypeError, ValueError):
+            size = 64
+        self._ensure_gallery_pool()
         batch = list(dict.fromkeys(p for p in (paths or [])[:80] if isinstance(p, str) and p))
         out = {}
         # Even a non-gallery consumer cannot queue 80 jobs ahead of the viewport.

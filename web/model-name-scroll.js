@@ -15,10 +15,10 @@
   }
   // Measure all near-viewport labels together. Per-name append/read/remove
   // cycles used to force a complete layout for every newly exposed card.
-  function layoutFullNames(full,zoom){
+  function layoutFullNames(full,zoom,names){
     if(!full)return;
     const nearby=new Set(),batch=[],probes=document.createDocumentFragment();
-    for(const name of nearNames){
+    for(const name of names){
       const area=name.closest('.ms-titles');
       if(area)nearby.add(area);
     }
@@ -73,13 +73,32 @@
     for(const area of areas)if(!area.isConnected){resize.unobserve(area);areas.delete(area);}
     for(const [el,r] of records)if(!el.isConnected){if(r.animation){phases.set(r.key,{time:r.animation.currentTime||0,when:performance.now(),signature:r.signature});if(phases.size>256)phases.delete(phases.keys().next().value);}r.animation?.cancel();resize.unobserve(el);visible.unobserve(el);records.delete(el);}
   }
+  // Large hover galleries can have hundreds of invisible title boxes.
+  // Prepare them on reveal, using the very same measurements and keyframes.
+  // Keep them prepared through fade-out, until the virtual card unmounts.
+  const prepared=new WeakSet();
+  function activeNames(){
+    const root=document.getElementById('mmMasonry');
+    if(!root||root.childElementCount<=96||!['fade','slide'].includes(document.documentElement.dataset.masonryInfo))return nearNames;
+    const names=[];
+    for(const el of nearNames){
+      if(!prepared.has(el)){
+        const card=el.closest('#mmMasonry>.ms-card');
+        if(card&&!card.matches(':hover,:focus-within,.checked'))continue;
+        prepared.add(el);
+      }
+      names.push(el);
+    }
+    return names;
+  }
   function refresh(){
     scheduled=false;
     if(document.querySelector('#page-models.active #mmMasonry[data-rendering=true]'))return;
     if(inventoryDirty)syncInventory();
-    const full=document.documentElement.dataset.masonryInfo!=='always'&&document.documentElement.dataset.masonryOverlay==='full',zoom=parseFloat(getComputedStyle(document.documentElement).zoom)||1;
-    layoutFullNames(full,zoom);
-    nearNames.forEach(el=>{
+    const names=activeNames();
+    const full=document.documentElement.dataset.masonryInfo!=='always'&&document.documentElement.dataset.masonryOverlay==='full',zoom=parseFloat(document.documentElement.style.zoom||getComputedStyle(document.documentElement).zoom)||1;
+    layoutFullNames(full,zoom,names);
+    names.forEach(el=>{
       if(!el.isConnected)return;
       if(full&&el.matches('.ms-name[data-civitai-name=true],.ms-name[data-local-wrap=true],.ms-sub[data-local-wrap=true]')){
         const old=records.get(el);if(old?.kind==='wrap')return;
@@ -98,8 +117,9 @@
     // Read before toggling .running or starting animations: either can
     // invalidate layout for the next name in a newly mounted row.
     const distances=new Map();
-    if(!suspended)for(const [el,r] of records){
-      if(r.kind==='wrap'||!nearNames.has(el)||!r.visible)continue;
+    if(!suspended)for(const el of names){
+      const r=records.get(el);
+      if(!r||r.kind==='wrap'||!r.visible)continue;
       distances.set(r,Math.max(0,Math.ceil(r.text.getBoundingClientRect().width/zoom-r.viewport.clientWidth)));
     }
     for(const [el,r] of records){
@@ -128,6 +148,14 @@
     }
   }).observe(document.body,{childList:true,subtree:true,characterData:true});
   window.addEventListener('cft:model-layout-ready',rescan);
+  const gallery=document.getElementById('mmMasonry');
+  if(gallery){
+    gallery.addEventListener('focusin',schedule);
+    gallery.addEventListener('transitionrun',e=>{if(e.target.matches('.ms-info'))schedule();});
+    new MutationObserver(changes=>{
+      if(changes.some(e=>e.target.matches('.ms-card.checked')))schedule();
+    }).observe(gallery,{subtree:true,attributes:true,attributeFilter:['class']});
+  }
   window.addEventListener('cft:activity-changed',schedule);
   new MutationObserver(schedule).observe(document.documentElement,{attributes:true,attributeFilter:['style','data-theme','data-masonry-info','data-masonry-overlay']});
   document.addEventListener('visibilitychange',schedule);motion.addEventListener('change',schedule);window.addEventListener('cft:zoom',schedule);window.addEventListener('cft:name-scroll-options',schedule);

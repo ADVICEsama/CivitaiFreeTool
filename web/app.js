@@ -1560,11 +1560,15 @@ function mmInvalidateCover(path){
   mmMissingCovers.delete(path);
   mmCoverEdges.delete(path);
   mmCoverReads.delete(path);
+  mmWarming.delete(path);
 }
 const mmCardWindowMargin={rootMargin:'600px 0px',scrollMargin:'600px 0px'};
 let mmThumbObserver=null,mmThumbQueue=new Map(),mmThumbNodes=new Map(),mmThumbBusy=false;
 function mmRequiredCoverEdge(){const zoom=Number(document.documentElement.style.zoom)||1,dpr=Math.max(1,devicePixelRatio||1),width=state.mmView==='list'?Math.max(1024,($('#mmTableWrap')?.clientWidth||1200)*.65):Number(state.cfg.masonry_card_width||320);return Math.min(1280,Math.max(320,Math.ceil(width*zoom*dpr/64)*64));}
-function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{if(img.getAttribute('src')!==source||state.coverCache.get(path)!==source)return;img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';};img.src=source;}if(wrap)wrap.dataset.ph=phase;}}
+function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{if(img.getAttribute('src')!==source||state.coverCache.get(path)!==source)return;img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';
+      if(source.startsWith('file:')&&img.isConnected&&img.dataset.coverNear==='true'){
+        mmThumbQueue.set(path,img.closest('.ms-card,tr[data-path]'));void mmPumpThumbs();
+      }};img.src=source;}if(wrap)wrap.dataset.ph=phase;}}
 function mmTrimCoverCache(){
   const {cacheEntries,cacheMB}=mmPlan(), cache=state.coverCache;
   while(cache.size && (cache.size>cacheEntries || cache.bytes>cacheMB*1024*1024)){
@@ -1575,10 +1579,10 @@ function mmTrimCoverCache(){
 }
 // Visible rows and background prefetch share an in-flight read. A replacement,
 // rescan or higher-resolution request supersedes the old response, even on error.
-const mmCoverReads=new Map();
+const mmCoverReads=new Map(),mmWarming=new Set();
 function mmResetCoverRequests(){
   ++mmPrefetchToken;
-  mmCoverReads.clear();
+  mmCoverReads.clear();mmWarming.clear();
   mmMissingCovers.clear();
 }
 async function mmReadCovers(paths,edge,next=[]){
@@ -1745,14 +1749,65 @@ function mmAllCoverPaths(){
   return rows.map(r => r && r.path).filter(Boolean);
 }
 
+// On the Windows file host, let native workers fill the thumbnail cache
+// without blocking the visible queue or returning large base64 responses.
+async function mmWarmLocalGallery(todo,edge,token){
+  let done=0;
+  const remaining=new Set(todo);
+  while(remaining.size){
+    if(token!==mmPrefetchToken)return {cancelled:true,done};
+    if(document.hidden||!$('#page-models.active')){mmPrefetchPaused=true;return {paused:true,done};}
+    // Re-evaluate priority every delivery. A scrollbar jump or a reversal
+    // must not wait behind the entire prefix of the library.
+    const batch=new Set();
+    for(const [path,card] of mmThumbQueue){
+      if(card?.dataset?.modelVisible!=='false'&&remaining.has(path))batch.add(path);
+      if(batch.size>=32)break;
+    }
+    for(const path of remaining){
+      if((mmCoverEdges.get(path)||0)>=edge){remaining.delete(path);continue;}
+      batch.add(path);
+      if(batch.size>=64)break;
+    }
+    if(!batch.size)break;
+    for(const path of batch)mmWarming.add(path);
+    const result=await api.call('warm_gallery',[...batch],edge);
+    if(token!==mmPrefetchToken)return {cancelled:true,done};
+    if(!result||typeof result!=='object'||!Object.keys(result).some(p=>batch.has(p)))throw Error('Native gallery unavailable');
+    const currentEdge=mmRequiredCoverEdge();
+    for(const path of batch){
+      if(!mmWarming.delete(path)){remaining.delete(path);continue;}
+      if(!Object.hasOwn(result,path))continue; // Still decoding.
+      remaining.delete(path);
+      const src=result[path];
+      if(typeof src!=='string'||!src.startsWith('file:')||mmCoverReads.has(path)||
+          (mmCoverEdges.get(path)||0)>=edge)continue;
+      state.coverCache.set(path,src);
+      if(currentEdge<=edge)mmThumbQueue.delete(path);
+      mmCoverEdges.set(path,edge);
+      mmMissingCovers.delete(path);
+      mmApplyThumb(path,src,'ok');
+      done++;
+    }
+    mmTrimCoverCache();
+  }
+  return {total:todo.length,done};
+}
 async function mmPrefetchAllCovers(){
   const token = ++mmPrefetchToken;
+  mmWarming.clear();
   mmPrefetchPaused=false;
   const plan = mmPlan();
   if(!plan.prefetch)return {total:0,skipped:'profile'};
   if(document.hidden||!$('#page-models.active')){mmPrefetchPaused=true;return {paused:true};}
   const edge=mmRequiredCoverEdge(),all=mmAllCoverPaths().slice(0,plan.cacheEntries);
   const todo=all.filter(p=>(!state.coverCache.has(p)||(mmCoverEdges.get(p)||0)<edge)&&!mmMissingCovers.has(p));
+  if(location.protocol==='file:'&&edge<=512&&todo.length>=24&&
+     (plan===MM_PROFILE_PLAN.extreme||plan===MM_PROFILE_PLAN.high)&&
+     typeof window.pywebview?.api?.warm_gallery==='function'){
+    try{return await mmWarmLocalGallery(todo,edge,token);}
+    catch{if(token!==mmPrefetchToken)return {cancelled:true};mmWarming.clear();}
+  }
   let done=0;
   // Large base64 bridge replies block WebView2. Visible reads always run first.
   const size=Math.min(plan.batch,4);
