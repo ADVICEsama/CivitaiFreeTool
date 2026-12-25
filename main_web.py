@@ -326,6 +326,37 @@ def _webview_gpu_arguments(extra, disable_gpu):
     return " ".join(parts)
 
 
+def _configure_local_webview(window):
+    """Avoid forwarding every file:// asset's HTTP headers through Python.
+
+    This runs on the WinForms STA before Show. Leave pywebview's normal setup
+    untouched on other renderers or if the app has a network event listener.
+    """
+    def attach():
+        browser = getattr(getattr(window, 'native', None), 'browser', None)
+        control = getattr(browser, 'webview', None)
+        if control is None or not hasattr(browser, 'on_web_resource_response'):
+            return
+
+        def initialized(sender, args):
+            try:
+                if not args.IsSuccess or len(window.events.request_sent) or len(window.events.response_received):
+                    return
+                from Microsoft.Web.WebView2.Core import CoreWebView2WebResourceContext
+                core = sender.CoreWebView2
+                core.RemoveWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All)
+                core.WebResourceResponseReceived -= browser.on_web_resource_response
+                _startup_log("native local resources ready")
+            except Exception as exc:
+                _startup_log("native resource optimization unavailable: " + type(exc).__name__)
+
+        if hasattr(control, 'CoreWebView2InitializationCompleted'):
+            control.CoreWebView2InitializationCompleted += initialized
+
+    if hasattr(window.events, 'before_show'):
+        window.events.before_show += attach
+
+
 def _webview_storage_path():
     """WebView2 用户数据目录：每次启动用独立目录（%LOCALAPPDATA%\\CivitaiFreeToolWeb\\wv2\\<pid>）。
 
@@ -718,6 +749,12 @@ def main():
         _check_qt_backend()
     else:
         start_kwargs["gui"] = "edgechromium"
+        _configure_local_webview(window)
+        # Wait until the native form exists so that directory discovery and
+        # Pillow imports don't compete with CLR/WinForms initialization. The
+        # WebView2 environment and page still initialize while the scan runs.
+        if hasattr(window.events, 'before_show'):
+            window.events.before_show += api._start_initial_inventory
         # 仅让页面栅格化走 CPU，避免首次绘制卡片和各页时长时间等帧。
         # 不关闭 GPU 合成；完整软件模式仍只由设置或用户环境变量启用。
         disable_gpu = bool(api.cfg.get("webview_disable_gpu")) or os.environ.get("CFT_WV_DISABLE_GPU") == "1"

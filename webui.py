@@ -1476,8 +1476,49 @@ class Api:
         return True
 
     # ---------------- 模型管理 ----------------
-    def scan_models(self):
-        """后台扫描；返回立即，进度/结果轮询 get_scan_state"""
+    def _start_initial_inventory(self):
+        """Run the normal initial scan in parallel with Windows WebView2 startup."""
+        if (not self.cfg.get("onboarding_done") or self.cfg.get("default_page") != "models"
+                or not (self.cfg.get("models_dirs") or self.cfg.get("models_dir"))):
+            return
+        if self.scan_models()["started"]:
+            self._initial_inventory = self.mm_scan_state
+            state = self.mm_scan_state
+            done = self._scan_done
+            if (self.cfg.get("performance_profile") in ("extreme", "high")
+                    and self.cfg.get("default_view") != "list"):
+                threading.Thread(target=self._prime_startup_covers, args=(state, done),
+                                 daemon=True, name="cft-first-covers").start()
+
+    def _prime_startup_covers(self, state, done):
+        # Warm only the probable first rows. The normal frontend still requests
+        # its exact DPR/zoom edge. Never queue the whole inventory ahead of it.
+        if not done.wait(1.5) or not state.get("rows"):
+            return
+        try:
+            import heapq
+            width = float(self.cfg.get("masonry_card_width") or 220)
+            zoom = float(self.cfg.get("ui_zoom") or 100) / 100
+            edge = min(1280, max(320, math.ceil(width * zoom / 64) * 64))
+            favorites = set(self.cfg.get("model_favorites") or [])
+            first = heapq.nsmallest(8, state["rows"],
+                                    key=lambda r: (r["path"] not in favorites, r["name"].casefold()))
+            for i in range(0, len(first), 2):
+                if getattr(self, "_initial_inventory", None) is not state:
+                    break
+                paths = [r["path"] for r in first[i:i+2] if r.get("has_cover")]
+                if paths:
+                    self.get_covers(paths, edge)
+        except Exception:
+            # Warming is optional; a failed prediction must not block the first scan.
+            return
+
+    def scan_models(self, initial=False):
+        """后台扫描。只有启动时的首次请求可复用建窗期间的扫描。"""
+        prepared = getattr(self, "_initial_inventory", None)
+        self._initial_inventory = None
+        if initial and prepared is not None and prepared is self.mm_scan_state and (prepared["running"] or prepared["rows"]):
+            return {"started": False, "reused": True}
         if self.mm_scan_state["running"]:
             return {"started": False}
         done = self._scan_done = threading.Event()
@@ -2852,73 +2893,99 @@ class Api:
             while len(cache) > 2048 or self._cover_bytes > 96 * 1024 * 1024:
                 self._cover_bytes -= len(cache.pop(next(iter(cache))))
 
+    def _read_cover_thumb(self, p, cover, size):
+        """Resolve the original on the caller, run independent disk/decode work in the pool."""
+        import base64
+        import hashlib
+        import io
+        if not cover:
+            return None
+        stat = os.stat(cover)
+        key = (p, stat.st_mtime_ns, stat.st_size, size)
+        with self._cover_cache_lock:
+            hit = self._cover_cache.pop(key, None)
+            if hit:
+                self._cover_cache[key] = hit
+                return hit
+        directory = os.path.join(config.APP_DIR, "detail_thumb_cache")
+        signature = "%s|%d|%d|%d" % (os.path.normcase(os.path.abspath(cover)), *key[1:])
+        name = "cov-%d-%s.jpg" % (size, hashlib.sha1(signature.encode("utf-8")).hexdigest()[:32])
+        cached = os.path.join(directory, name)
+        try:
+            with open(cached, "rb") as fh:
+                raw = fh.read()
+            if raw:
+                encoded = base64.b64encode(raw).decode()
+                self._remember_thumb(key, encoded)
+                return encoded
+        except OSError:
+            pass
+
+        from PIL import Image
+        with Image.open(cover) as original:
+            original.draft("RGB", (size, size))
+            original.thumbnail((size, size), Image.Resampling.LANCZOS)
+            with original.convert("RGB") as rgb, io.BytesIO() as buf:
+                rgb.save(buf, "JPEG", quality=94 if size >= 640 else 88, subsampling=0 if size >= 640 else 2)
+                raw = buf.getvalue()
+        encoded = base64.b64encode(raw).decode()
+        self._remember_thumb(key, encoded)
+        self._store_cover_thumb(directory, cached, raw)
+        return encoded
+
+    def _store_cover_thumb(self, directory, path, raw):
+        # Serialize file publication, not decoding or memory hits. A slow cache
+        # directory must never hold the lock protecting display-ready thumbnails.
+        try:
+            with self._cover_write_lock:
+                if not hasattr(self, "_cover_disk_ready"):
+                    os.makedirs(directory, exist_ok=True)
+                    with os.scandir(directory) as files:
+                        self._cover_disk_count = sum(f.name.startswith("cov-") for f in files)
+                    self._cover_disk_ready = True
+                if self._cover_disk_count >= 20000:
+                    return
+                with open(path + ".tmp", "wb") as fh:
+                    fh.write(raw)
+                os.replace(path + ".tmp", path)
+                self._cover_disk_count += 1
+        except OSError:
+            pass
+
     def get_covers(self, paths, size=64):
-        """批量返回封面（JSON 字符串：{path: base64}），size 为缩略边长（列表 64 / 瀑布流 320）"""
+        """Decode independent local images concurrently within a shared two-worker budget."""
+        from concurrent.futures import ThreadPoolExecutor
+        if not hasattr(self, "_cover_cache_lock"):
+            self._cover_cache_lock = threading.RLock()
+        try:
+            size = max(64, min(1280, int(size)))
+        except (TypeError, ValueError):
+            size = 64
+        with self._cover_cache_lock:
+            if not hasattr(self, "_cover_pool"):
+                self._cover_write_lock = threading.Lock()
+                self._cover_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="cft-gallery")
+        batch = list(dict.fromkeys(p for p in (paths or [])[:80] if isinstance(p, str) and p))
         out = {}
-        if not hasattr(self,"_cover_cache_lock"):self._cover_cache_lock=threading.RLock()
-        try:size=max(64,min(1280,int(size)))
-        except (TypeError,ValueError):size=64
-        for p in (paths or [])[:80]:
-            cover = _cover_for(p)
-            if not cover:
-                continue
-            try:
-                stt = os.stat(cover)
-                key = (p, int(stt.st_mtime_ns), stt.st_size, int(size))
-                with self._cover_cache_lock:
-                    hit = self._cover_cache.pop(key,None)
-                    if hit:self._cover_cache[key]=hit
-                if hit:
-                    out[p] = hit
-                    continue
-                import hashlib as _hl
-                import base64 as _b64
-                _disk_dir = os.path.join(config.APP_DIR, "detail_thumb_cache")
-                _sig = "%s|%d|%d|%d" % (os.path.normcase(os.path.abspath(cover)), int(stt.st_mtime_ns), stt.st_size, int(size))
-                _disk_path = os.path.join(_disk_dir, "cov-%d-%s.jpg" % (int(size), _hl.sha1(_sig.encode("utf-8")).hexdigest()[:32]))
-                # 先读磁盘缩略图：重启软件后不再重新解码原图
-                if os.path.exists(_disk_path):
-                    try:
-                        with open(_disk_path, "rb") as _fh:
-                            _raw = _fh.read()
-                        if _raw:
-                            b64s = _b64.b64encode(_raw).decode()
-                            self._remember_thumb(key, b64s)
-                            out[p] = b64s
-                            continue
-                    except Exception:
-                        pass
-                from PIL import Image
-                import io
-                import base64
-                with Image.open(cover) as original:
-                    original.draft("RGB", (size,size))
-                    original.thumbnail((size,size), Image.Resampling.LANCZOS)
-                    im = original.convert("RGB")
-                buf = io.BytesIO()
-                im.save(buf, "JPEG", quality=(94 if size>=640 else 88), subsampling=0 if size>=640 else 2)
-                im.close()
-                b64s = base64.b64encode(buf.getvalue()).decode()
-                # 写盘：下次启动直接读缩略图，不再解码原图
+        # Even a non-gallery consumer cannot queue 80 jobs ahead of the viewport.
+        for index in range(0, len(batch), 4):
+            jobs = []
+            for path in batch[index:index+4]:
                 try:
-                    if not hasattr(self, "_cover_disk_ready"):
-                        os.makedirs(_disk_dir, exist_ok=True)
-                        self._cover_disk_count = len([n for n in os.listdir(_disk_dir) if n.startswith("cov-")])
-                        self._cover_disk_ready = True
-                    if getattr(self, "_cover_disk_count", 0) < 20000:
-                        _tmp = _disk_path + ".tmp"
-                        with open(_tmp, "wb") as _fh2:
-                            _fh2.write(buf.getvalue())
-                        os.replace(_tmp, _disk_path)
-                        self._cover_disk_count = getattr(self, "_cover_disk_count", 0) + 1
+                    cover = _cover_for(path)
+                    if cover:
+                        jobs.append((path, self._cover_pool.submit(self._read_cover_thumb, path, cover, size)))
+                except OSError:
+                    continue
+            for path, job in jobs:
+                try:
+                    data = job.result()
                 except Exception:
-                    pass
-                self._remember_thumb(key, b64s)
-                out[p] = b64s
-            except Exception:
-                continue
+                    continue
+                if data:
+                    out[path] = data
         _cover_index_save()
-        return json.dumps(out, ensure_ascii=False)
+        return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
 
     def get_settings_dirty(self):
         return bool(getattr(self,"_settings_dirty",False))

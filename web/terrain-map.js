@@ -33,12 +33,18 @@
    for(let band=firstBand;band<=lastBand;band++){
     const segments=bands[band],level=band*5-12;
     const left=world.minX+x*step,top=world.minY+y*step;
-    const values=[a,b,c,d],corners=[[left,top],[left+step,top],[left+step,top+step],[left,top+step]],cross=[];
-    for(let e=0;e<4;e++){const next=(e+1)%4,a=values[e],b=values[next];if((a>=level)===(b>=level))continue;const t=(level-a)/(b-a);cross.push([corners[e][0]+t*(corners[next][0]-corners[e][0]),corners[e][1]+t*(corners[next][1]-corners[e][1])]);}
-    if(cross.length===2)segments.push([...cross[0],...cross[1]]);
-    else if(cross.length===4){const high=values.reduce((a,b)=>a+b,0)/4>=level,first=values[0]>=level;
-     // Resolve saddles deterministically, so neighboring contour bands never blink.
-     const pairs=high===first?[[0,1],[2,3]]:[[0,3],[1,2]];for(const [a,b] of pairs)segments.push([...cross[a],...cross[b]]);
+    // Preserve edge order and interpolation, without constructing four
+    // corner arrays and spreading points for each intersecting cell.
+    const cross=[],right=left+step,bottom=top+step;
+    if((a>=level)!==(b>=level))cross.push(left+(level-a)/(b-a)*step,top);
+    if((b>=level)!==(c>=level))cross.push(right,top+(level-b)/(c-b)*step);
+    if((c>=level)!==(d>=level))cross.push(right-(level-c)/(d-c)*step,bottom);
+    if((d>=level)!==(a>=level))cross.push(left,bottom-(level-d)/(a-d)*step);
+    if(cross.length===4)segments.push(cross);
+    else if(cross.length===8){
+     const high=(a+b+c+d)/4>=level;
+     if(high===(a>=level))segments.push(cross.slice(0,4),cross.slice(4));
+     else segments.push([cross[0],cross[1],cross[6],cross[7]],cross.slice(2,6));
     }
    }
   }
@@ -242,10 +248,10 @@
   const sizeObserver=new ResizeObserver(resize);sizeObserver.observe(host);
   const themeObserver=new MutationObserver(()=>{accent=null;request();});themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
   document.addEventListener('pointermove',pointer,{passive:true});document.documentElement.addEventListener('pointerleave',reset);document.addEventListener('visibilitychange',visibility);motion.addEventListener('change',reset);
-  resize();
+  // The observer supplies initial dimensions without forcing layout in the parser.
   return {signal,focusPage,setWorkflowDetail(value){workflowDetail=!!value;if(workflowDetail){tx=ty=x=y=0;}if(current!=='workflow')return;const now=performance.now();advance(now);const station=stations[5],zoom=workflowDetail?2.2:1,reveal=workflowDetail?1:0;if(target.zoom===zoom&&target.reveal===reveal){request();return;}target={x:station.x,y:station.y,z:elevation(station.x,station.y),zoom,reveal};if(canAnimate()&&enabled&&!document.hidden)trip={start:{...camera},at:now,duration:260};else settle();request();},
    holdWorkflow(value){workflowHeld=!!value;if(workflowHeld){tx=x;ty=y;}request();},moveWorkflow({factor=1,dx=0,dy=0,fit=false,rotate=0,tilt=0}={}){if(current!=='workflow'||!workflowDetail)return;advance(performance.now());const n=stations[5];if(fit){workflowYaw=0;workflowTilt=51;camera={x:n.x,y:n.y,z:elevation(n.x,n.y),zoom:2.2,reveal:1};}else{workflowYaw=((workflowYaw+rotate+180)%360+360)%360-180;workflowTilt=Math.max(25,Math.min(70,workflowTilt+tilt));const a=inspectorProject(camera.x,camera.y,camera.z),b=inspectorProject(camera.x+1,camera.y,camera.z),c=inspectorProject(camera.x,camera.y+1,camera.z),ux=b[0]-a[0],uy=b[1]-a[1],vx=c[0]-a[0],vy=c[1]-a[1],det=ux*vy-uy*vx;if(Math.abs(det)>.001){camera.x-=(dx*vy-dy*vx)/det;camera.y-=(dy*ux-dx*uy)/det;}camera.zoom=Math.max(.8,Math.min(6,camera.zoom*factor));camera.reveal=1;}target={...camera};trip=null;request();},redraw:request,
-   reset,setPixelRatio(value){const next=Math.max(1,Math.min(2,Number(value)||1.5));if(next===pixelRatio)return;pixelRatio=next;resize();},setFlow(value){value=!!value;if(flow===value)return;flow=value;reset();},setInteractive(value){value=!!value;if(interactive===value)return;interactive=value;reset();},setFps(value){fps=Number(value)===0?0:Math.max(15,Math.min(360,Number(value)||60));canvas.dataset.frameLimit=String(fps);},setEnabled(value){value=!!value;if(enabled===value)return;enabled=value;if(!enabled){CFTMotion.cancelPaint(tick);settle();}else{settle();resize();reset();}},
+   reset,setPixelRatio(value){const next=Math.max(1,Math.min(2,Number(value)||1.5));if(next===pixelRatio)return;pixelRatio=next;if(width&&height)resize();},setFlow(value){value=!!value;if(flow===value)return;flow=value;reset();},setInteractive(value){value=!!value;if(interactive===value)return;interactive=value;reset();},setFps(value){fps=Number(value)===0?0:Math.max(15,Math.min(360,Number(value)||60));canvas.dataset.frameLimit=String(fps);},setEnabled(value){value=!!value;if(enabled===value)return;enabled=value;if(!enabled){CFTMotion.cancelPaint(tick);settle();}else{settle();if(width&&height)resize();reset();}},
    destroy(){window.removeEventListener('cft:activity-changed',moveState);disposed=true;CFTMotion.cancelPaint(tick);sizeObserver.disconnect();modalObserver.disconnect();window.removeEventListener('cft:window-moving',moveState);themeObserver.disconnect();document.removeEventListener('pointermove',pointer);document.documentElement.removeEventListener('pointerleave',reset);document.removeEventListener('visibilitychange',visibility);motion.removeEventListener('change',reset);canvas.remove();}};
  }
  window.CFTTerrainMap={mount,stations};

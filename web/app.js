@@ -263,12 +263,26 @@ document.addEventListener("click", function (e) {
 });
 
 // ---------- 状态 ----------
+// Keep the same data-URI memory budget without walking every cached cover
+// after every bridge batch. Updates and invalidations also use this Map.
+class CoverCache extends Map {
+  bytes = 0;
+  set(path, src) {
+    this.bytes += (src.length - (this.get(path)?.length || 0)) * 2;
+    return super.set(path, src);
+  }
+  delete(path) {
+    this.bytes -= (this.get(path)?.length || 0) * 2;
+    return super.delete(path);
+  }
+  clear() { this.bytes = 0; super.clear(); }
+}
 const state = {
   cfg: null,
   models: [],
   display: [],
   mmChecked: new Set(),
-  coverCache: new Map(),   // 前端封面缓存（path → dataURI）：重绘时同步填充，删除/刷新不再闪屏
+  coverCache: new CoverCache(),   // 前端封面缓存（path → dataURI）：重绘时同步填充，删除/刷新不再闪屏
   mmSel: new Set(),
   mmSort: { col: "name", rev: false },
   mmTypeF: "", mmBaseF: "", mmStF: "", mmFolderF: "", mmAuthorF: "",   // Metro 筛选：底模 / 更新状态 / 文件夹 / 作者
@@ -1376,7 +1390,7 @@ $("#ctxMenu").addEventListener("click", async (e) => {
 
 // ================= 模型管理 =================
 function mmScanIfNeeded() {
-  if(!state.models.length && !$("#mmScan").disabled)mmScan();
+  if(!state.models.length && !$("#mmScan").disabled)mmScan({initial:true});
   else mmResumeCovers();
 }
 
@@ -1388,11 +1402,11 @@ function mmResumeCovers(){
 document.addEventListener('visibilitychange',mmResumeCovers);
 
 let mmScanRequest = false, mmScanPolling = false;
-async function mmScan() {
+async function mmScan(options) {
   if (mmScanRequest || mmScanPolling) return;
   if (!window.__ready) { setStatus('初始化中，请稍候 ...'); return; }
   mmScanRequest = true; mmResetCoverRequests(); setStatus('正在扫描 ...');
-  try { await api.call('scan_models'); pollMmScan(); }
+  try { await api.call('scan_models',options?.initial===true); pollMmScan(); }
   catch (e) { setStatus('扫描未开始，请重试'); }
   finally { mmScanRequest = false; }
 }
@@ -1548,7 +1562,14 @@ function mmInvalidateCover(path){
 let mmThumbObserver=null,mmThumbQueue=new Map(),mmThumbNodes=new Map(),mmThumbBusy=false;
 function mmRequiredCoverEdge(){const zoom=Number(document.documentElement.style.zoom)||1,dpr=Math.max(1,devicePixelRatio||1),width=state.mmView==='list'?Math.max(1024,($('#mmTableWrap')?.clientWidth||1200)*.65):Number(state.cfg.masonry_card_width||320);return Math.min(1280,Math.max(320,Math.ceil(width*zoom*dpr/64)*64));}
 function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{if(img.getAttribute('src')!==source||state.coverCache.get(path)!==source)return;img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';};img.src=source;}if(wrap)wrap.dataset.ph=phase;}}
-function mmTrimCoverCache(){let bytes=0;for(const v of state.coverCache.values())bytes+=v.length*2;while(state.coverCache.size>mmPlan().cacheEntries||bytes>mmPlan().cacheMB*1024*1024){const key=state.coverCache.keys().next().value;if(key===undefined)break;bytes-=state.coverCache.get(key).length*2;state.coverCache.delete(key);mmCoverEdges.delete(key);}}
+function mmTrimCoverCache(){
+  const {cacheEntries,cacheMB}=mmPlan(), cache=state.coverCache;
+  while(cache.size && (cache.size>cacheEntries || cache.bytes>cacheMB*1024*1024)){
+    const key=cache.keys().next().value;
+    cache.delete(key);
+    mmCoverEdges.delete(key);
+  }
+}
 // Visible rows and background prefetch share an in-flight read. A replacement,
 // rescan or higher-resolution request supersedes the old response, even on error.
 const mmCoverReads=new Map();
@@ -2002,6 +2023,11 @@ function renderMasonry(rows) {
   window.CFTModelCards?.observeCards();
   mmStartThumbs(root);
   root.dataset.rendering='true';
+  // Overlap the first small bridge read with layout. Only the observer can
+  // assign image sources, so a resize, filter or page change stays safe.
+  if (!restore && rows.length && mmPlan().prefetch && !document.hidden && $('#page-models.active')) {
+    void mmReadCovers(rows.slice(0,4).map(row=>row.path),mmRequiredCoverEdge());
+  }
   let offset=0;
   const append=()=>{
     if(version!==mmMasonryRenderVersion||state.mmView==='list')return;
@@ -5226,7 +5252,6 @@ async function init() {
   state.cfg = await api.call("get_config");
   refreshApiKeyGates();
   window.__ready = true;
-  refreshDlTarget();
   // 旧主题归一到终末地亮/暗后再首屏绘制。
   normalizeThemeConfig(state.cfg);
   const theme = state.cfg.theme;
@@ -5239,23 +5264,18 @@ async function init() {
   const defPage = state.cfg.default_page || "models";
   const tab = document.querySelector('.nav-tab[data-page="' + defPage + '"]');
   if (tab) tab.click();
+  // switchPage already refreshes the active download page and task list.
+  if (defPage !== "download") refreshDlTarget();
   // 应用模型管理默认视图（设置项 default_view）
   state.mmView = state.cfg.default_view === "grid" ? "grid" : state.cfg.default_view === "list" ? "list" : "masonry";
   try { syncViewSeg(); } catch (e) { /* 忽略 */ }
   const vtb = $("#mmViewToggle");
   if (vtb) vtb.textContent = state.mmView === "masonry" ? "列表视图" : "瀑布流";
-  // The settings page enumerates local fonts and storage. Don't put this
-  // hidden form on the first-frame path; navigation above can build it early.
-  if (!$("#settingsSearch")) {
-    setModelListSize(state.cfg.model_list_size,false);
-    const prepareSettings = () => { if (!$("#settingsSearch")) buildSettingsForm(); };
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      if (window.requestIdleCallback) requestIdleCallback(prepareSettings, {timeout:1500});
-      else setTimeout(prepareSettings, 0);
-    }));
-  }
+  // switchPage builds settings on first use. Do not enumerate fonts/storage,
+  // reapply the theme or lay out a second form while covers are decoding.
+  if (!$("#settingsSearch")) setModelListSize(state.cfg.model_list_size,false);
   addUrlRow();
-  dlRefresh();
+  if (defPage !== "dlmanager") dlRefresh();
   setInterval(dlRefresh, 1000);
   setInterval(()=>{if(!document.hidden && $("#page-reverse.active") && !state.rpRunning)rpRefresh();}, 2000);
   // The status bar already starts ready. Don't obscure a newly opened dossier
