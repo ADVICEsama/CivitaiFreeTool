@@ -1402,15 +1402,22 @@ function pollMmScan() {
   window.CFTEndfield?.signal('models',true);
   (async()=>{try{
     for (;;) {
-      await new Promise(r=>setTimeout(r,350));
-      const status = await api.call('get_scan_state');
+      // Wake immediately on completion. Older bridges may ignore the wait.
+      const pollStart=performance.now();
+      const status = await api.call('get_scan_state',350);
       if (!status) throw Error('scan state');
-      if (status.running) { if(status.msg)setStatus(status.msg); continue; }
+      if (status.running) {
+        if(status.msg)setStatus(status.msg);
+        const remaining=350-(performance.now()-pollStart);
+        if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
+        continue;
+      }
       const rows = JSON.parse((await api.call('get_scan_rows')) || '[]');
       if (!Array.isArray(rows)) throw Error('scan rows');
       state.models = rows;
       updateHistoryRequest=null;
-      const cfg = await api.call('get_config'); if(cfg?.model_favorites)state.cfg.model_favorites=cfg.model_favorites;
+      const favorites=status.model_favorites??(await api.call('get_config'))?.model_favorites;
+      if(favorites)state.cfg.model_favorites=favorites;
       const alive=new Set(rows.map(r=>r.path));for(const set of [state.mmChecked,state.mmSel])for(const p of set)if(!alive.has(p))set.delete(p);
       // Scan rows carry just the badge. Fetch version histories only where used.
       if(rows.length && !Object.hasOwn(rows[0],'upd')){
@@ -1655,16 +1662,13 @@ async function loadThumbs(start){if(!start&&state.mmView==='list')mmStartThumbs(
 // 所以远一点的卡片永远是空的。这里在扫描完成后按批把【全部】模型的封面取回来放进缓存。
 let mmPrefetchToken = 0,mmPrefetchPaused=false;
 
-// ===== 按性能档位分级：档位越高，封面预取越激进、缓存越大、占位缓冲越宽 =====
+// ===== 按性能档位控制封面预取频率和缓存预算 =====
 const MM_PROFILE_PLAN = {
   // 数据驻留受缓存预算约束；视口外的图像元素不保留 src。
-  // keepPad 控制实际挂在 DOM 里的图数量——挂得越多滚动越慢，实测 0.5~0.6 屏最平衡。
-  // virtualize：视口外占位。滚回上方时恢复不可靠（会出现空白卡），默认关闭；
-  // 需要时可加 ?virtual=1 或把下面改成 true 做实验。
-  extreme:  { prefetch: true,  batch: 32, gap: 8,  cacheEntries: 4096, cacheMB: 256, keepPad: 0.6, virtualize: false },
-  high:     { prefetch: true,  batch: 24, gap: 12, cacheEntries: 2048, cacheMB: 192, keepPad: 0.55, virtualize: false },
-  balanced: { prefetch: true,  batch: 16, gap: 24, cacheEntries: 512,  cacheMB: 48,  keepPad: 0.45, virtualize: false },
-  low:      { prefetch: false, batch: 8,  gap: 32, cacheEntries: 256,  cacheMB: 64,  keepPad: 0.35, virtualize: false },
+  extreme:  { prefetch: true,  batch: 32, gap: 8,  cacheEntries: 4096, cacheMB: 256 },
+  high:     { prefetch: true,  batch: 24, gap: 12, cacheEntries: 2048, cacheMB: 192 },
+  balanced: { prefetch: true,  batch: 16, gap: 24, cacheEntries: 512,  cacheMB: 48 },
+  low:      { prefetch: false, batch: 8,  gap: 32, cacheEntries: 256,  cacheMB: 64 },
 };
 function mmPlan(){
   const name = document.documentElement.dataset.performanceProfile || '';
@@ -1943,13 +1947,16 @@ function modelUpdateBadge(update,className){
 
 function modelCardHtml(r,i,options={}){
     const checked = options.checked ? "checked" : "";
+    return '<div class="ms-card' + (checked ? " checked" : "") + (!options.selectionOnly&&normalizedModelPath(state.historyFocusPath)===normalizedModelPath(r.path)?' history-focus':'') + '" '+(window.CFTModelCards?.cardAttributes(r)||'')+' role="'+(options.role||'option')+'" aria-'+(options.role==='checkbox'?'checked':'selected')+'="'+!!checked+'" tabindex="0" data-idx="' + i + '" data-path="' + esc(r.path) + '" aria-label="' + esc(String(r.name || "") + " · " + String(r.path || "")) + '"' + (options.deferred?' data-mm-deferred':'') + '>' +
+      (options.deferred ? "" : modelCardBody(r,i,options)) + "</div>";
+}
+function modelCardBody(r,i,options={}){
     const _cn = String(r.civitai_name || "").trim();
     const _disp = _cn || String(r.name || "");
     const _sub = (_cn && _cn !== r.name) ? String(r.name || "") : "";
     const _meta = [r.base, r.type].filter(Boolean).map((x) => short(String(x), 16)).join(" · ");
     const _meta2 = options.selectionOnly&&!r.path?'未在本地模型库中':[r.ver ? short(String(r.ver), 16) : "", fmtSize(r.size)].filter(Boolean).join(" · ");
-    return '<div class="ms-card' + (checked ? " checked" : "") + (!options.selectionOnly&&normalizedModelPath(state.historyFocusPath)===normalizedModelPath(r.path)?' history-focus':'') + '" '+(window.CFTModelCards?.cardAttributes(r)||'')+' role="'+(options.role||'option')+'" aria-'+(options.role==='checkbox'?'checked':'selected')+'="'+!!checked+'" tabindex="0" data-idx="' + i + '" data-path="' + esc(r.path) + '" aria-label="' + esc(String(r.name || "") + " · " + String(r.path || "")) + '">' +
-      (options.decoration??(window.CFTModelCards?.cardDecoration(r)||'')) +
+    return (options.decoration??(window.CFTModelCards?.cardDecoration(r)||'')) +
       _msTag(r) +
       (!options.selectionOnly && r.upd && r.upd.has_update ? modelUpdateBadge(r.upd,'ms-upd') : "") +
       '<div class="ms-img-wrap" data-ph="loading"><img class="ms-img" data-idx="' + i + '" data-path="' + esc(r.path) + '" alt=""/><span class="model-underlight" aria-hidden="true"></span></div>' +
@@ -1958,7 +1965,7 @@ function modelCardHtml(r,i,options={}){
       '</div><div class="ms-footer">' +
       (r.author ? '<div class="ms-author" title="' + esc(r.author) + '">作者：' + esc(r.author) + '</div>' : '') +
       '<div class="ms-meta">' + esc(_meta || (r.type || "-")) + "</div>" +
-      '<div class="ms-size">' + esc(_meta2 || fmtSize(r.size)) + "</div></div></div></div>";
+      '<div class="ms-size">' + esc(_meta2 || fmtSize(r.size)) + "</div></div></div>";
 }
 
 let mmMasonryRenderVersion=0;
@@ -1988,6 +1995,8 @@ function renderMasonry(rows) {
   const viewport=$('#mmMasonryViewport'),restore=root.childElementCount?viewport.scrollTop:0;
   const version=++mmMasonryRenderVersion,base=window.CFTModelManagement?.offset()||0;
   mmViewKeys.set(root,key);
+  mmCardWindow?.disconnect();
+  mmCardWindow=mmWindowEnabled&&rows.length>96?createCardWindow(root):null;
   window.CFTModelManagement?.releaseCards(root.children);
   root.replaceChildren();
   window.CFTModelCards?.observeCards();
@@ -1997,18 +2006,20 @@ function renderMasonry(rows) {
   const append=()=>{
     if(version!==mmMasonryRenderVersion||state.mmView==='list')return;
     const start=performance.now(),parts=[];
+    const deferred=!!mmCardWindow && offset>=24;
     do{
       if(offset>=rows.length)break;
       const row=rows[offset];
-      parts.push(modelCardHtml(row,base+offset,{checked:state.mmChecked.has(row.path)}));
+      parts.push(modelCardHtml(row,base+offset,{checked:state.mmChecked.has(row.path),deferred}));
       offset++;
-    }while(parts.length<24&&performance.now()-start<3);
+    }while(parts.length<(deferred?64:24)&&performance.now()-start<3);
     const template=document.createElement('template');
     template.innerHTML=parts.join('');
     const cards=[...template.content.children];
     mmObserveThumbs(template.content);
     root.append(template.content);
-    window.CFTModelManagement?.observeCards(cards);
+    if(!deferred)window.CFTModelManagement?.observeCards(cards);
+    if(mmCardWindow)for(const card of cards)mmCardWindow.observe(card);
     window.CFTModelCards?.observeCards(cards);
     root.dataset.renderedCount=String(offset);
     if(offset<rows.length){requestAnimationFrame(append);return;}
@@ -2022,164 +2033,51 @@ function renderMasonry(rows) {
 }
 async function loadMasonryThumbs(start){if(!start&&state.mmView!=='list')mmStartThumbs($('#mmMasonry'));}
 
-// ===== 瀑布流视口外占位（保留盒子与列高，只把内容挪到离屏片段） =====
-// 卡片节点本身不动，孩子节点移入 DocumentFragment 保存；回来时原样塞回，
-// 所以 img 引用、勾选状态、事件委托全部不受影响。
-// 盒子高度按实测值钉死，多列布局的列高与滚动长度因此完全不变。
-// 拆解成每帧少量处理，避免"一次性占位 300 张"自己变成新的卡顿。
-const mmVirtFragments = new Map();   // path -> { frag, card }
-let mmVirtIndex = null;              // [{ el, top, height }]
-let mmVirtIndexDirty = true;
-let mmVirtTick = 0;
-let mmVirtEnabled = !(window.CFT_VIRT_DISABLE === true || /[?&]novirtual=1/.test(location.search));
-let mmVirtQueue = [];                // 待占位的条目
-
-function mmVirtSupported(){
-  const root = $('#mmMasonry'), vp = $('#mmMasonryViewport');
-  if(!root || !vp) return false;
-  if(state.mmView !== 'masonry') return false;
-  if(root.dataset.rendering === 'true') return false;
-  const forced = /[?&]virtual=1/.test(location.search);
-  if(!forced && mmPlan().virtualize !== true) return false;
-  return true;
+// Keep the real CSS grid slots, tab order, selection and measured row spans.
+// Only the expensive subtrees live in a scrolling window. Never retain a
+// detached fragment of every card or read all bounding boxes on scroll.
+const mmWindowEnabled=window.CFT_VIRT_DISABLE!==true&&!/[?&]novirtual=1/.test(location.search);
+let mmCardWindow=null;
+const mmSlotRatios=new WeakMap();
+function mountModelCard(card){
+  if(!card.hasAttribute('data-mm-deferred'))return;
+  const i=Number(card.dataset.idx),row=state.display[i];
+  if(!row||row.path!==card.dataset.path)return;
+  card.innerHTML=modelCardBody(row,i);
+  card.removeAttribute('data-mm-deferred');
+  const ratio=mmSlotRatios.get(card);
+  if(ratio)card.querySelector('.ms-img').style.aspectRatio=ratio;
+  window.CFTModelManagement?.observeCards([card]);
+  mmObserveThumbs(card);
 }
-function mmVirtInvalidate(){ mmVirtIndexDirty = true; }
-
-function mmVirtBuildIndex(){
-  const root = $('#mmMasonry'), vp = $('#mmMasonryViewport');
-  const vpTop = vp.getBoundingClientRect().top;
-  const base = vp.scrollTop;
-  const idx = [];
-  for (const el of root.children){
-    if(!el.classList || !el.classList.contains('ms-card')) continue;
-    const stub = el.dataset.stub === '1';
-    const r = el.getBoundingClientRect();
-    const h = stub ? (parseFloat(el.style.height) || r.height) : r.height;   // 均为精确值
-    idx.push({ el, top: r.top - vpTop + base, height: h });
-  }
-  mmVirtIndex = idx;
-  mmVirtIndexDirty = false;
+function unmountModelCard(card){
+  if(card.hasAttribute('data-mm-deferred')||card.contains(document.activeElement))return;
+  const img=card.querySelector('.ms-img'),path=card.dataset.path;
+  if(!img)return;
+  if(img.style.aspectRatio)mmSlotRatios.set(card,img.style.aspectRatio);
+  img.onload=img.onerror=null;
+  mmThumbObserver.unobserve(card);
+  const nodes=mmThumbNodes.get(path);
+  nodes?.delete(img);
+  if(!nodes?.size){mmThumbNodes.delete(path);mmThumbQueue.delete(path);}
+  window.CFTModelManagement?.releaseCards([card]);
+  card.setAttribute('data-mm-deferred','');
+  card.replaceChildren();
 }
-
-function mmVirtStub(entry){
-  const el = entry.el, path = el.dataset.path;
-  if(!path || el.dataset.stub === '1') return false;
-  const h = entry.height || el.getBoundingClientRect().height;
-  if(!(h > 0)) return false;
-  const frag = document.createDocumentFragment();
-  frag.append(...el.childNodes);
-  mmVirtFragments.set(path, { frag, card: el });
-  el.style.height = h.toFixed(3) + 'px';
-  el.style.overflow = 'hidden';
-  el.style.contain = 'layout paint style';
-  el.dataset.stub = '1';
-  window.CFTModelManagement?.releaseCards([el]);
-  return true;
-}
-
-function mmVirtRestore(entry){
-  const el = entry.el, path = el.dataset.path;
-  if(!path || el.dataset.stub !== '1') return false;
-  el.dataset.stub = '';
-  el.style.height = '';
-  el.style.overflow = '';
-  el.style.contain = '';
-  const saved = mmVirtFragments.get(path);
-  if(saved && saved.card === el){ el.append(saved.frag); mmVirtFragments.delete(path); }
-  window.CFTModelManagement?.observeCards([el]);
-  entry.height = el.getBoundingClientRect().height || entry.height;
-  return true;
-}
-
-// 每帧最多处理这么多张，剩下的下一帧继续
-const MM_VIRT_PER_TICK = 48;
-
-function mmVirtDrain(){
-  mmVirtTick = 0;
-  if(!mmVirtEnabled || !mmVirtSupported()) { mmVirtQueue = []; return; }
-  const vp = $('#mmMasonryViewport');
-  const top = vp.scrollTop, h = vp.clientHeight;
-  let done = 0;
-  while(mmVirtQueue.length && done < MM_VIRT_PER_TICK){
-    const entry = mmVirtQueue.shift();
-    if(!entry.el.isConnected) continue;
-    const start = entry.top, end = entry.top + entry.height;
-    const far = end < top - h * 2 || start > top + h * 2;
-    if(!far) continue;                      // 已经不算远了，跳过
-    const live = entry.el.getBoundingClientRect();
-    if(live.bottom > -h * 2 && live.top < h + h * 2) continue;   // 实时复核：其实不远，不动
-    if(mmVirtStub(entry)) { done++; mmVirtIndexDirty = true; }
-  }
-  if(mmVirtQueue.length) mmVirtTick = requestAnimationFrame(mmVirtDrain);
-}
-
-function mmVirtScan(){
-  mmVirtTick = 0;                      // 本函数由 rAF 调度，先清标记，否则后续占位永远排不上
-  if(!mmVirtEnabled || !mmVirtSupported()) return;
-  const vp = $('#mmMasonryViewport');
-  if(mmVirtIndexDirty || !mmVirtIndex) mmVirtBuildIndex();
-  // 回收已脱离文档的缓存，避免重渲染后把旧内容塞回新卡片
-  for(const [path, saved] of mmVirtFragments){
-    if(!saved.card.isConnected) mmVirtFragments.delete(path);
-  }
-  const top = vp.scrollTop, h = vp.clientHeight;
-  const keepPad = h * mmPlan().keepPad;   // 内容保留缓冲按性能档位调节（越大越少恢复，但挂载的图更多）
-  let restored = false;
-  mmVirtQueue = [];
-  for(const entry of mmVirtIndex){
-    const start = entry.top, end = entry.top + entry.height;
-    const near = end > top - keepPad && start < top + h + keepPad;
-    if(entry.el.dataset.stub === '1'){
-      // 索引只用于缩小检查范围；最终是否恢复以实时矩形为准（索引会因封面加载过期）
-      if(end > top - h * 3 && start < top + h * 3){
-        const live = entry.el.getBoundingClientRect();
-        if(live.bottom > -keepPad && live.top < h + keepPad){
-          if(mmVirtRestore(entry)) restored = true;
-        }
-      }
-    } else if(end < top - h * 2 || start > top + h * 2){
-      mmVirtQueue.push(entry);
+function createCardWindow(root){
+  return new IntersectionObserver((entries,observer)=>{
+    if(observer!==mmCardWindow||mmThumbScope!==root||!$('#page-models.active'))return;
+    for(const entry of entries){
+      if(entry.target.parentNode!==root)continue;
+      if(entry.isIntersecting)mountModelCard(entry.target);
+      else unmountModelCard(entry.target);
     }
-  }
-  if(restored){
-    // 恢复会触发封面加载/高度变化，索引随即过期；再补一次扫描直到收敛（最多几轮，不会自激）
-    mmVirtIndexDirty = true;
-    setTimeout(() => { mmVirtInvalidate(); mmVirtSchedule(); }, 120);
-  }
-  if(mmVirtQueue.length && !mmVirtTick) mmVirtTick = requestAnimationFrame(mmVirtDrain);
+  },{rootMargin:'600px 0px',scrollMargin:'600px 0px'});
 }
-
-function mmVirtSchedule(){
-  if(mmVirtTick) return;
-  mmVirtTick = requestAnimationFrame(mmVirtScan);
-}
-
-window.addEventListener('cft:model-layout-ready', () => { mmVirtInvalidate(); mmVirtSchedule(); });
-window.addEventListener('resize', () => { mmVirtInvalidate(); mmVirtSchedule(); });
-// 绑定滚动监听：脚本可能在 DOMContentLoaded 之后才执行，所以立即绑一次，
-// 并在布局就绪/重渲染后再绑（元素可能被替换），保证滚动一定能触发占位与恢复。
-let mmVirtIdleTimer = 0;
-function mmVirtBindScroll(){
-  const vp = document.getElementById('mmMasonryViewport');
-  if(!vp || vp.dataset.virtBound === '1') return;
-  vp.dataset.virtBound = '1';
-  vp.addEventListener('scroll', () => {
-    if(!mmVirtEnabled || !mmVirtSupported())return;
-    mmVirtSchedule();
-    clearTimeout(mmVirtIdleTimer);
-    mmVirtIdleTimer = setTimeout(() => { mmVirtInvalidate(); mmVirtSchedule(); }, 250);
-  }, { passive: true });
-}
-if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mmVirtBindScroll);
-else mmVirtBindScroll();
-window.addEventListener('cft:model-layout-ready', mmVirtBindScroll);
-window.CFTMasonryVirtual = {
-  scan: () => { mmVirtInvalidate(); mmVirtScan(); },
-  setEnabled: (v) => { mmVirtEnabled = !!v; if(!v){ mmVirtQueue = []; } else { mmVirtInvalidate(); mmVirtSchedule(); } },
-  enabled: () => mmVirtEnabled,
-  stats: () => ({ stubbed: mmVirtFragments.size, indexed: mmVirtIndex ? mmVirtIndex.length : 0, queued: mmVirtQueue.length }),
-};
-
+$('#mmMasonry').addEventListener('focusin',e=>{
+  const card=e.target.closest('.ms-card');
+  if(card)mountModelCard(card);
+});
 
 $("#mmViewToggle").addEventListener("click", () => {
   state.mmView = state.mmView === "masonry" ? "list" : "masonry";
@@ -3550,10 +3448,19 @@ function syncDialogRender(d, st) {
   const okb = dlg.querySelector("#sdOk"); if (okb) okb.addEventListener("click", () => syncDialogClose(d));
 }
 
+function focusManagedRow(node){
+  node.scrollIntoView({block:'center',inline:'nearest'});
+  if(node.classList.contains('ms-card')){
+    // The visibility observer runs after layout, but focus must work now.
+    node.dataset.modelVisible='true';
+    mountModelCard(node);
+  }
+  node.focus({preventScroll:true});
+}
 async function revealManagedModel(path){
  switchPage('models');const key=normalizedModelPath(path),row=state.models.find(r=>normalizedModelPath(r.path)===key);
  if(row){$('#mmFilter').value='';for(const name of ['mmTypeF','mmBaseF','mmFolderF','mmAuthorF','mmStF'])state[name]='';state.mmPinnedOnly=false;state.mmUpdOnly=false;applyMmFilter();const index=state.display.findIndex(r=>normalizedModelPath(r.path)===key);if(state.cfg.model_pagination)state.mmPage=Math.floor(Math.max(0,index)/(Number(state.cfg.model_page_size)||60))+1;state.historyFocusPath=row.path;state.mmChecked.add(row.path);state.mmSel=new Set([row.path]);renderMm();
-  await new Promise(resolve=>{const wait=()=>{const root=state.mmView==='list'?$('#mmTable tbody'):$('#mmMasonry');if(root?.dataset.rendering==='true'){requestAnimationFrame(wait);return;}const node=[...root.querySelectorAll('.ms-card,tr[data-path]')].find(n=>normalizedModelPath(n.dataset.path)===key);if(node){node.scrollIntoView({block:'center',inline:'nearest'});node.focus({preventScroll:true});}resolve();};requestAnimationFrame(wait);});}
+  await new Promise(resolve=>{const wait=()=>{const root=state.mmView==='list'?$('#mmTable tbody'):$('#mmMasonry');if(root?.dataset.rendering==='true'){requestAnimationFrame(wait);return;}const node=[...root.querySelectorAll('.ms-card,tr[data-path]')].find(n=>normalizedModelPath(n.dataset.path)===key);if(node)focusManagedRow(node);resolve();};requestAnimationFrame(wait);});}
  await showModelDetail(path);
 }
 async function showModelDetail(path, historyId = "", options = {}) {

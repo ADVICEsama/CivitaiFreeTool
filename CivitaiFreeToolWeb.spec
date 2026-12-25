@@ -15,7 +15,9 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # Only the legacy main.py shell uses Tcl/Tk (Pillow also probes it optionally).
+    # CFFI runs in ABI mode. Don't bootstrap build tools in every process.
+    excludes=['tkinter', '_tkinter', 'setuptools'],
     noarchive=False,
     optimize=0,
 )

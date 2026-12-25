@@ -128,16 +128,20 @@ def clean_model_name(name, rules=None):
     return out or name
 
 
-def find_cover(model_path):
+def _listed(path, names):
+    return names is None or os.path.normcase(os.path.basename(path)) in names
+
+
+def find_cover(model_path, *, siblings=None):
     """Prefer explicit local covers, then local gallery images (never video)."""
     base, _ = os.path.splitext(model_path)
     for suffix in ('.cover.png','.cover.jpg','.cover.jpeg','.cover.webp',
                    '.preview.png','.preview.jpg','.preview.jpeg','.preview.webp','.preview.gif',
                    '.jpg','.png','.jpeg','.webp','.gif','.bmp'):
         candidate=base+suffix
-        if os.path.isfile(candidate):return candidate
+        if _listed(candidate, siblings) and os.path.isfile(candidate):return candidate
     gallery=base+'.images'
-    if os.path.isdir(gallery):
+    if _listed(gallery, siblings) and os.path.isdir(gallery):
         try:
             files=sorted(os.listdir(gallery),key=lambda name:(not name.lower().startswith('image_cover.'),name.lower()))
             for name in files:
@@ -221,7 +225,7 @@ def rename_to_civitai(model_path, meta, dry_run=False, log_cb=None, clean_rules=
     return (dst if ok else model_path), msgs
 
 
-def scan_models(root, progress_cb=None):
+def scan_models(root, progress_cb=None, *, index_sidecars=False):
     """递归扫描模型目录，返回文件信息列表"""
     root = os.path.normpath(root) if root else root
     results = []
@@ -229,6 +233,9 @@ def scan_models(root, progress_cb=None):
         return results
     for dirpath, dirnames, filenames in os.walk(root, onerror=lambda e: None):
         # onerror: 忽略无权限/被占用等无法访问的子目录，避免中断整个扫描
+        # Share one transient listing across this folder's models. Missing
+        # companion files otherwise cost up to 20 filesystem calls per model.
+        names = {os.path.normcase(n) for n in filenames + dirnames} if index_sidecars else None
         # 跳过图片缓存目录（<模型名>.images/，里面只有图片没有模型）
         dirnames[:] = [d for d in dirnames if not d.lower().endswith(".images")]
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
@@ -246,6 +253,8 @@ def scan_models(root, progress_cb=None):
                     "size": st.st_size,
                     "mtime": st.st_mtime,
                 })
+                if names is not None:
+                    results[-1]["_siblings"] = names
                 if progress_cb:
                     progress_cb(len(results))
     return results
@@ -270,18 +279,18 @@ def compute_sha256(path, progress_cb=None, cancel_ev=None):
     return h.hexdigest()
 
 
-def find_info_file(model_path):
+def find_info_file(model_path, *, siblings=None):
     """查找模型同目录下的元数据文件，优先级：
     <名>.info.json / <名>.civitai.info / civitai.info / <名>.json（sd 扁平结构）"""
     base, _ = os.path.splitext(model_path)
     d = os.path.dirname(model_path)
     for cand in (base + ".info.json", base + ".civitai.info",
                  os.path.join(d, "civitai.info")):
-        if os.path.exists(cand):
+        if _listed(cand, siblings) and os.path.exists(cand):
             return cand
     # sd 扁平结构 <名>.json：仅当内容含 model_id/version_id 时认定
     sd = base + ".json"
-    if os.path.exists(sd):
+    if _listed(sd, siblings) and os.path.exists(sd):
         try:
             with open(sd, "r", encoding="utf-8") as f:
                 d2 = json.load(f)

@@ -612,9 +612,10 @@ def main():
     _write_app_pid()
     _spawn_external_watchdog()
 
-    import webview
-    import webui
-    _startup_log("imports ok")
+    def prepare_backend():
+        import webui
+        _startup_log("imports ok")
+        return webui.Api()
 
     BASE_DIR = _app_dir()
     INDEX = os.path.join(BASE_DIR, "web", "index.html")
@@ -662,7 +663,24 @@ def main():
             print("=" * 60, file=sys.stderr)
             sys.exit(1)
 
-    api = webui.Api()
+    if posix_compat.IS_WINDOWS:
+        # The watcher and single-instance guard must be active before loading CLR.
+        # Keep CLR / WinForms on this thread. Backend imports, local history and
+        # cleanup of old WebView profiles can proceed while the runtime starts.
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="cft-init") as pool:
+            backend = pool.submit(prepare_backend)
+            storage = pool.submit(_webview_storage_path)
+            try:
+                import clr  # noqa: F401
+            except Exception:
+                # pywebview chooses its fallback runtime during GUI startup.
+                pass
+            api = backend.result()
+            sp = storage.result()
+    else:
+        api = prepare_backend()
+    import webview
     _startup_log("Api() ok")
     import browser_bridge
     browser_bridge.set_api(api, os.path.join(BASE_DIR, "web"))
@@ -716,7 +734,6 @@ def main():
                 os.environ.pop("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", None)
         except Exception:
             pass
-        sp = _webview_storage_path()
         if sp:
             start_kwargs["storage_path"] = sp
     _startup_log("create_window ok, storage=%s" % (start_kwargs.get("storage_path") or "default"))

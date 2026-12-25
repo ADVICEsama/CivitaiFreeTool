@@ -86,6 +86,15 @@ html[data-theme=dark_endfield] .dedup-contours{filter:invert(1);opacity:.10}
  html[data-endfield=true] body #mmMasonry[data-model-view=masonry]>.ms-card[data-model-visible=false][data-measured]{content-visibility:auto!important}
 }
 
+/* Only empty offscreen slots use estimates. Mounted cards retain their
+   original CSS sizing; the last measured span survives view switches. */
+html[data-endfield=true] body #mmMasonry[data-model-view=masonry]>.ms-card[data-mm-deferred]{
+  --slot-span:var(--mm-span,13);
+  grid-row-end:span var(--slot-span);
+  height:calc(var(--slot-span) * 8px - 12px);
+}
+html[data-endfield=true][data-masonry-info=always] body #mmMasonry[data-model-view=masonry]>.ms-card[data-mm-deferred]{--slot-span:var(--mm-span,23)}
+
 /* Both views share one inventory. Grid doesn't use masonry's measured spans. */
 html[data-endfield=true] body #mmMasonry[data-model-view=grid]>.ms-card{width:100%;align-self:start;contain-intrinsic-height:none!important}
 html[data-endfield=true] body #mmMasonry[data-model-view=grid]>.ms-card[data-model-visible=false]{content-visibility:hidden!important}

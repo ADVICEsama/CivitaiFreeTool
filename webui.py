@@ -136,19 +136,21 @@ def _cover_memory_forget(client, model_path):
     try:
         with client._cover_cache_lock:
             for k in [k for k in client._cover_cache if k[0] == model_path]:
-                client._cover_cache.pop(k, None)
+                removed = client._cover_cache.pop(k)
+                if hasattr(client, '_cover_bytes'):
+                    client._cover_bytes -= len(removed)
     except Exception:
         pass
 
 
-def _cover_for(model_path):
+def _cover_for(model_path, *, siblings=None):
     """优先用索引里的封面路径（一次 stat），失效才退回完整探测。"""
     idx = _cover_index_load()
     key = os.path.normcase(model_path)
     cover = idx.get(key)
     if cover and os.path.isfile(cover):
         return cover
-    cover = model_manager.find_cover(model_path)
+    cover = model_manager.find_cover(model_path, siblings=siblings)
     if cover:
         _cover_index_remember(model_path, cover)
     return cover
@@ -180,8 +182,8 @@ import browser_bridge
 from download_selection import FileChoiceBroker
 import model_naming
 import model_filters
-from gui import (_download_image, _recycle_to_trash, _text_to_rules, _rules_to_text,
-                 _folder_visible, _friendly_api_error)
+from desktop_helpers import (_download_image, _recycle_to_trash, _text_to_rules,
+                             _rules_to_text, _folder_visible, _friendly_api_error)
 
 
 def _json_safe(value):
@@ -306,7 +308,6 @@ class Api:
                 keep = str(self.cfg.get("update_keep_old", "keep") or "keep").strip().lower() != "delete"
                 if old and (not keep) and os.path.exists(old) and os.path.abspath(old) != os.path.abspath(dest):
                     if posix_compat.IS_WINDOWS:
-                        from gui import _recycle_to_trash
                         _recycle_to_trash([old])
                     else:
                         posix_compat.trash([old])
@@ -1479,6 +1480,7 @@ class Api:
         """后台扫描；返回立即，进度/结果轮询 get_scan_state"""
         if self.mm_scan_state["running"]:
             return {"started": False}
+        done = self._scan_done = threading.Event()
         self.mm_scan_state = {"running": True, "rows": [], "msg": ""}
 
         def work():
@@ -1487,14 +1489,15 @@ class Api:
                 files = []
                 self._folder_tree_cache = None
                 for root in roots:
-                    files.extend(model_manager.scan_models(root, progress_cb=lambda count: self.mm_scan_state.update(msg='扫描目录：已找到 %d 个模型' % count)))
+                    files.extend(model_manager.scan_models(root, index_sidecars=True, progress_cb=lambda count: self.mm_scan_state.update(msg='扫描目录：已找到 %d 个模型' % count)))
                 rows = []
                 old_cache = getattr(self, '_model_scan_cache', {})
                 new_cache = {}
                 for index, f in enumerate(files):
                     if index % 32 == 0:
                         self.mm_scan_state['msg'] = '读取模型信息：%d / %d' % (index, len(files))
-                    info_path = model_manager.find_info_file(f["path"])
+                    siblings = f.get("_siblings")
+                    info_path = model_manager.find_info_file(f["path"], siblings=siblings)
                     try:
                         stat = os.stat(info_path) if info_path else None
                         signature = (f.get('mtime'), f.get('size'), info_path,
@@ -1504,7 +1507,7 @@ class Api:
                     cached = old_cache.get(f['path'])
                     if signature is not None and cached and cached[0] == signature:
                         row = dict(cached[1], _folder_rel=f['rel'])
-                        row['has_cover'] = bool(model_manager.find_cover(f['path']))
+                        row['has_cover'] = bool(model_manager.find_cover(f['path'], siblings=siblings))
                         rows.append(row)
                         new_cache[f['path']] = (signature, row)
                         continue
@@ -1537,7 +1540,7 @@ class Api:
                         "url": meta.get("url", ""),
                         "trainedWords": tw,
                         "civitai_name": meta.get("name", ""),
-                        "has_cover": bool(_cover_for(f["path"])),
+                        "has_cover": bool(_cover_for(f["path"], siblings=siblings)),
                         "author": _cre,
                         "info": meta,
                     })
@@ -1551,6 +1554,7 @@ class Api:
                 self.mm_scan_state["msg"] = "扫描失败: %s" % e
             finally:
                 self.mm_scan_state["running"] = False
+                done.set()
 
         threading.Thread(target=work, daemon=True).start()
         return {"started": True}
@@ -1573,11 +1577,18 @@ class Api:
             self.mm_scan_state = {'running': False, 'msg': '', 'rows': []}
         self.mm_scan_state['rows'] = [row for row in source if visible(relative(row))]
 
-    def get_scan_state(self):
-        """轻量轮询状态（不含行数据，避免桥接传输大对象卡死）"""
-        return {"running": self.mm_scan_state["running"],
-                "msg": self.mm_scan_state["msg"],
-                "total": len(self.mm_scan_state["rows"])}
+    def get_scan_state(self, wait_ms=0):
+        """Optional bounded wait on the RPC worker, never on the window thread."""
+        done = getattr(self, '_scan_done', None)
+        if done and self.mm_scan_state["running"] and isinstance(wait_ms, (int, float)) and wait_ms > 0:
+            done.wait(min(350, wait_ms) / 1000)
+
+        status = {"running": self.mm_scan_state["running"],
+                  "msg": self.mm_scan_state["msg"],
+                  "total": len(self.mm_scan_state["rows"])}
+        if wait_ms and not status["running"]:
+            status["model_favorites"] = getattr(self, "cfg", {}).get("model_favorites", [])
+        return status
 
     def get_scan_rows(self):
         """精简行数据，以 JSON 字符串返回（规避 js_api 大 list 转换问题）"""
@@ -1607,7 +1618,7 @@ class Api:
                 "author": r.get("author", ""),
                 "update": r.get("update", ""), "hash": r.get("hash", ""),
             })
-        return json.dumps(rows, ensure_ascii=False)
+        return json.dumps(rows, ensure_ascii=False, separators=(',', ':'))
 
     def get_personal_archive(self, path):
         import personal_archive
@@ -2543,8 +2554,6 @@ class Api:
 
     def rm_file(self, path):
         """右键删除：移入回收站（含附属文件）"""
-        if posix_compat.IS_WINDOWS:
-            from gui import _recycle_to_trash
         path = (path or "").strip()
         if not path or not os.path.exists(path):
             return {"ok": False, "msg": "文件不存在"}
@@ -2831,6 +2840,18 @@ class Api:
             "prompt_notes": prompt_notes if wf or prompt or forge_meta else "图片未记录工作流或生成参数，仅显示真实图片信息，不推测节点与连线。",
         }, ensure_ascii=False)
 
+    def _remember_thumb(self, key, encoded):
+        # Both disk hits and new encodes must share the same bounded LRU.
+        with self._cover_cache_lock:
+            cache = self._cover_cache
+            if not hasattr(self, '_cover_bytes'):
+                self._cover_bytes = sum(map(len, cache.values()))
+            self._cover_bytes -= len(cache.pop(key, ''))
+            cache[key] = encoded
+            self._cover_bytes += len(encoded)
+            while len(cache) > 2048 or self._cover_bytes > 96 * 1024 * 1024:
+                self._cover_bytes -= len(cache.pop(next(iter(cache))))
+
     def get_covers(self, paths, size=64):
         """批量返回封面（JSON 字符串：{path: base64}），size 为缩略边长（列表 64 / 瀑布流 320）"""
         out = {}
@@ -2839,7 +2860,7 @@ class Api:
         except (TypeError,ValueError):size=64
         for p in (paths or [])[:80]:
             cover = _cover_for(p)
-            if not cover or not os.path.exists(cover):
+            if not cover:
                 continue
             try:
                 stt = os.stat(cover)
@@ -2862,8 +2883,7 @@ class Api:
                             _raw = _fh.read()
                         if _raw:
                             b64s = _b64.b64encode(_raw).decode()
-                            with self._cover_cache_lock:
-                                self._cover_cache[key] = b64s
+                            self._remember_thumb(key, b64s)
                             out[p] = b64s
                             continue
                     except Exception:
@@ -2893,12 +2913,7 @@ class Api:
                         self._cover_disk_count = getattr(self, "_cover_disk_count", 0) + 1
                 except Exception:
                     pass
-                with self._cover_cache_lock:
-                    self._cover_cache[key] = b64s
-                    # Keep a bounded encoded cache, never thousands of decoded originals.
-                    cache_bytes=sum(len(v) for v in self._cover_cache.values())
-                    while len(self._cover_cache)>2048 or cache_bytes>96*1024*1024:
-                        oldest=next(iter(self._cover_cache));cache_bytes-=len(self._cover_cache.pop(oldest))
+                self._remember_thumb(key, b64s)
                 out[p] = b64s
             except Exception:
                 continue
@@ -3588,7 +3603,6 @@ class Api:
             def _do():
                 try:
                     if posix_compat.IS_WINDOWS:
-                        from gui import _recycle_to_trash
                         res["v"] = bool(_recycle_to_trash(paths_list))
                     else:
                         res["v"] = bool(posix_compat.trash(paths_list))

@@ -22,12 +22,16 @@
   if(sharedGeometry)return sharedGeometry;
   const step=40,nx=world.w/step+1,ny=world.h/step+1,heights=new Float32Array(nx*ny),lines=[];
   for(let y=0;y<ny;y++)for(let x=0;x<nx;x++)heights[y*nx+x]=elevation(world.minX+x*step,world.minY+y*step);
-  for(let level=-12;level<=148;level+=5){
-   const segments=[];
-   for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;x++){
-    // Most cells do not cross this contour. Reject them before allocating corners.
-    const i=y*nx+x,a=heights[i],b=heights[i+1],c=heights[i+nx+1],d=heights[i+nx];
-    if(level<=Math.min(a,b,c,d)||level>Math.max(a,b,c,d))continue;
+  // Visit each cell once, in the same row-major order as before. Only
+  // levels in (min, max] can cross a cell; keep the exact interpolation,
+  // saddle rule and segment order for identical strokes and animation.
+  const bands=Array.from({length:33},()=>[]);
+  for(let y=0;y<ny-1;y++)for(let x=0;x<nx-1;x++){
+   const i=y*nx+x,a=heights[i],b=heights[i+1],c=heights[i+nx+1],d=heights[i+nx];
+   const firstBand=Math.max(0,Math.floor((Math.min(a,b,c,d)+12)/5)+1);
+   const lastBand=Math.min(bands.length-1,Math.floor((Math.max(a,b,c,d)+12)/5));
+   for(let band=firstBand;band<=lastBand;band++){
+    const segments=bands[band],level=band*5-12;
     const left=world.minX+x*step,top=world.minY+y*step;
     const values=[a,b,c,d],corners=[[left,top],[left+step,top],[left+step,top+step],[left,top+step]],cross=[];
     for(let e=0;e<4;e++){const next=(e+1)%4,a=values[e],b=values[next];if((a>=level)===(b>=level))continue;const t=(level-a)/(b-a);cross.push([corners[e][0]+t*(corners[next][0]-corners[e][0]),corners[e][1]+t*(corners[next][1]-corners[e][1])]);}
@@ -37,6 +41,9 @@
      const pairs=high===first?[[0,1],[2,3]]:[[0,3],[1,2]];for(const [a,b] of pairs)segments.push([...cross[a],...cross[b]]);
     }
    }
+  }
+  for(const [band,segments] of bands.entries()){
+   const level=band*5-12;
    if(segments.length)lines.push({z:level,major:(level-8)%20===0,segments});
   }
   // Roads follow the survey grid, with one diagonal turn rather than a 3D spline.

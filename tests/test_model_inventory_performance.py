@@ -43,6 +43,60 @@ class ModelInventoryPerformanceTests(unittest.TestCase):
                 a.scan_models();self.wait(a)
             self.assertEqual(len(a._model_scan_cache),5000)
 
+    def test_scan_wait_is_bounded_and_absent_from_normal_status_reads(self):
+        from unittest.mock import Mock
+        api = webui.Api.__new__(webui.Api)
+        api.mm_scan_state = {"running": True, "rows": [], "msg": ""}
+        api.cfg = {"model_favorites": ["demo.pt"], "extra": "not needed"}
+        api._scan_done = Mock()
+        self.assertTrue(api.get_scan_state()["running"])
+        api._scan_done.wait.assert_not_called()
+        api._scan_done.wait.side_effect = lambda timeout: api.mm_scan_state.update(running=False)
+        result = api.get_scan_state(5000)
+        api._scan_done.wait.assert_called_once_with(0.35)
+        self.assertFalse(result["running"])
+        self.assertEqual(result["model_favorites"], ["demo.pt"])
+        self.assertNotIn("extra", result)
+        self.assertNotIn("rows", result)
+
+    def test_sidecar_snapshot_matches_live_discovery_and_is_per_scan(self):
+        import model_manager as mm
+        with TemporaryDirectory() as d:
+            demo = Path(d) / "demo.safetensors"
+            demo.write_bytes(b"fixture")
+            sibling = Path(d) / "other.pt"
+            sibling.write_bytes(b"fixture")
+            rows = mm.scan_models(d, index_sidecars=True)
+            names = rows[0]["_siblings"]
+            self.assertIs(names, rows[1]["_siblings"])
+            self.assertNotIn("_siblings", mm.scan_models(d)[0])
+            with patch("os.path.isfile", side_effect=AssertionError("absent sidecar probe")), \
+                 patch("os.path.exists", side_effect=AssertionError("absent metadata probe")):
+                self.assertIsNone(mm.find_cover(str(demo), siblings=names))
+                self.assertIsNone(mm.find_info_file(str(demo), siblings=names))
+            gallery = demo.with_suffix(".images")
+            gallery.mkdir()
+            for path in (gallery / "image_cover.png", demo.with_suffix(".preview.jpg"),
+                         demo.with_suffix(".cover.png"), demo.with_suffix(".json"),
+                         demo.with_suffix(".civitai.info"), demo.with_suffix(".info.json")):
+                path.write_text('{"model_id": 42}', encoding="utf8")
+                fresh = mm.scan_models(d, index_sidecars=True)[0]["_siblings"]
+                for lookup in (mm.find_cover, mm.find_info_file):
+                    self.assertEqual(lookup(str(demo), siblings=fresh), lookup(str(demo)))
+
+    def test_thumbnail_budget_on_replace_and_invalidate(self):
+        import threading
+        api = webui.Api.__new__(webui.Api)
+        api._cover_cache_lock = threading.RLock()
+        api._cover_cache = {("demo", i): "a" for i in range(2048)}
+        api._remember_thumb(("new", 1), "abc")
+        self.assertNotIn(("demo", 0), api._cover_cache)
+        api._remember_thumb(("new", 1), "ab")
+        self.assertEqual(api._cover_bytes, 2049)
+        webui._cover_memory_forget(api, "demo")
+        self.assertEqual(api._cover_bytes, 2)
+        self.assertEqual(api._cover_cache, {("new", 1): "ab"})
+
     def test_folder_choices_compiled_once_for_bulk_filter(self):
         with patch.object(model_filters,'folder_choices',wraps=model_filters.folder_choices) as compile_choices:
             predicate=model_filters.visibility_predicate({'model_folder_visibility':{'a':False,'a/b':True}})

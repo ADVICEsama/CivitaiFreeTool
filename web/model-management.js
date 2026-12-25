@@ -15,7 +15,7 @@
   if(state.mmView!=='masonry')return;
   for(const entry of entries){
    const card=entry.target;
-   if(!card.isConnected||!entry.contentRect.height)continue;
+   if(!card.isConnected||card.hasAttribute('data-mm-deferred')||!entry.contentRect.height)continue;
    const height=entry.borderBoxSize?.[0]?.blockSize||entry.contentRect.height;
    const span=Math.max(1,Math.ceil((height+12)/8));
    if(card.style.getPropertyValue('--mm-span')!==String(span))card.style.setProperty('--mm-span',span);

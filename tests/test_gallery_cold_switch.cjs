@@ -29,9 +29,26 @@ const server=require('../scripts/preview_endfield_settings.cjs');
    applyMmFilter();
   });
   await page.waitForFunction(()=>document.querySelector('#mmMasonry img.ms-img[src]')?.naturalWidth);
-  const first=await page.evaluate(()=>[Math.round(performance.now()-galleryStart),document.querySelector('#mmMasonry').childElementCount]);
+  const first=await page.evaluate(()=>[Math.round(performance.now()-galleryStart),document.querySelectorAll('#mmMasonry .ms-img').length]);
   assert(first[1]<415,'first thumbnail must not wait for all cards');
   await page.waitForFunction(()=>document.querySelector('#mmMasonry').dataset.rendering==='false');
+  const checkWindow=async()=>{
+    await page.waitForFunction(()=>{
+      const host=document.querySelector('#mmMasonryViewport').getBoundingClientRect();
+      const slots=[...document.querySelectorAll('#mmMasonry>.ms-card')];
+      const shown=slots.filter(el=>{
+        const r=el.getBoundingClientRect();
+        return r.bottom>host.top+1&&r.top<host.bottom-1;
+      });
+      return shown.length>0&&shown.every(el=>el.querySelector('.ms-img')?.dataset.path===el.dataset.path&&
+        el.querySelector('.ms-name')&&el.querySelector('[data-model-favorite]'));
+    });
+    const counts=await page.evaluate(()=>[document.querySelectorAll('#mmMasonry>.ms-card').length,
+      document.querySelectorAll('#mmMasonry .ms-img').length,mmThumbNodes.size]);
+    assert.equal(counts[0],415,'inventory slots lost');
+    assert(counts[1]<150&&counts[2]<=counts[1],'offscreen subtrees or observers retained: '+counts);
+  };
+  await checkWindow();
   const visible=()=>page.waitForFunction(()=>{
     const host=document.querySelector('#mmMasonryViewport').getBoundingClientRect();
     return [...document.querySelectorAll('#mmMasonry .ms-card[data-model-visible=true]')].some(el=>{
@@ -55,7 +72,21 @@ const server=require('../scripts/preview_endfield_settings.cjs');
    assert(await page.evaluate(()=>document.querySelector('#mmMasonryViewport').scrollTop>0));
   }
   assert(await page.locator('#mmMasonry .ms-img[src]').count()<100,'all cache entries mounted');
-  await page.evaluate(()=>document.querySelector('#mmMasonryViewport').scrollTop=0);
+  for(const fraction of [1,0,.65,0]){
+    await page.evaluate(fraction=>{
+      const viewport=document.getElementById('mmMasonryViewport');
+      viewport.scrollTop=viewport.scrollHeight*fraction;
+    },fraction);
+    await visible();await checkWindow();
+  }
+  assert(await page.evaluate(()=>{
+    const slot=document.querySelector('#mmMasonry [data-mm-deferred]');
+    focusManagedRow(slot);
+    const mounted=!!slot.querySelector('.ms-name')&&slot===document.activeElement;
+    slot.blur();
+    document.getElementById('mmMasonryViewport').scrollTop=0;
+    return mounted;
+  }),'history focus did not restore offscreen model');
   for(const [width,height,zoom,theme] of [
    [1854,1061,110,'dark_endfield'],[690,900,125,'light_endfield'],
    [520,780,100,'dark_endfield'],[1080,1920,150,'light_endfield'],

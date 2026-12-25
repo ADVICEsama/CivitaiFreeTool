@@ -10,8 +10,16 @@ function bindPersistedTableColumns(tableId, defaults, skipColumns=[], key=null) 
   const columns=[...group.children];
   const stretch=true, primaryFlex=({dlTable:2,updTable:1,rpTable:1,dlHistoryTable:0})[tableId]??0,otherFlex=({dlTable:7,updTable:3,rpTable:4,dlHistoryTable:4})[tableId]??(columns.length-1);
   let flexColumn=primaryFlex;
+  const page=table.closest('.page');
+  let previous='';
   function apply(){
+    if(page&&!page.classList.contains('active'))return;
+    const available=table.parentElement.clientWidth;
+    if(!available)return;
     const scale=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--type-scale'))||1;
+    const signature=[available,scale,table.dataset.hasErrors,flexColumn,JSON.stringify(saved)].join('|');
+    if(signature===previous)return;
+    previous=signature;
     let total=0;const widths=[];
     columns.forEach((col,i)=>{
       const hidden=tableId==='dlTable'&&i===8&&table.dataset.hasErrors==='false';col.style.display='';
@@ -20,7 +28,6 @@ function bindPersistedTableColumns(tableId, defaults, skipColumns=[], key=null) 
       widths[i]=width;if(!hidden)total+=width;
     });
     if(stretch){
-      const available=Math.max(0,table.parentElement.clientWidth);
       // Default layout fits the viewport; explicitly dragged widths remain respected.
       if(["rpTable","dlHistoryTable"].includes(tableId) && !Object.keys(saved).length && available>0 && total>available){
         const mins=widths.map((_,i)=>skipColumns.includes(i)?defaults[i]*scale:60), minimum=mins.reduce((a,b)=>a+b,0);
@@ -31,7 +38,11 @@ function bindPersistedTableColumns(tableId, defaults, skipColumns=[], key=null) 
       if(tableId==='dlTable')headers[8].hidden=table.dataset.hasErrors==='false';
     }
     columns.forEach((col,i)=>col.style.width=Math.round(widths[i])+'px');
-    group.replaceChildren(...columns.filter((_,i)=>!(tableId==='dlTable'&&i===8&&table.dataset.hasErrors==='false')));
+    if(tableId==='dlTable'){
+      const showErrors=table.dataset.hasErrors!=='false';
+      if(showErrors&&!columns[8].parentNode)group.append(columns[8]);
+      else if(!showErrors&&columns[8].parentNode)columns[8].remove();
+    }
     table.style.width=Math.floor(total)+'px';table.style.minWidth=Math.floor(total)+'px';
     // Explicitly resized widths drive both CSS-grid headers and task cells.
     // Defaults stay responsive; double-clicking the last saved handle restores them.
@@ -61,12 +72,11 @@ function bindPersistedTableColumns(tableId, defaults, skipColumns=[], key=null) 
     handle.addEventListener('dblclick',e=>{e.preventDefault();e.stopPropagation();delete saved[i];save();apply();});
     handle.addEventListener('click',e=>e.stopPropagation());th.appendChild(handle);
   });
+  // The first ResizeObserver delivery is before paint. Do not force a
+  // synchronous layout while parsing each hidden table during startup.
+  new ResizeObserver(apply).observe(table.parentElement);
   new MutationObserver(apply).observe(table,{attributes:true,attributeFilter:['data-has-errors']});
   new MutationObserver(apply).observe(document.documentElement,{attributes:true,attributeFilter:['style']});
-  let resizeFrame=0;
-  const onResize=()=>{if(!resizeFrame)resizeFrame=requestAnimationFrame(()=>{resizeFrame=0;apply();});};
-  if(stretch)new ResizeObserver(onResize).observe(table.parentElement);
-  apply();
 }
 bindPersistedTableColumns('dlTable',[72,48,360,180,160,120,130,200,240],[0,1],'cft-download-column-widths-v1');
 bindPersistedTableColumns('dlHistoryTable',[420,130,150,180,400]);

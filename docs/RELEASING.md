@@ -16,7 +16,7 @@
 1. 在隔离目录运行后端、桥服务与前端回归检查；涉及原生窗口时另做实际窗口验证。
 2. 同步版本号、更新日志与 `docs/releases/v<版本>.md`。保留现有下载任务、历史及模型数据。
 3. Windows 使用 Python 3.12，安装 `requirements.txt` 与 PyInstaller，执行 `python -m PyInstaller -y CivitaiFreeToolWeb.spec`。Spec 自动用 Windows 自带 .NET Framework 编译器编译 `native/CftChrome.cs`。
-4. 校验 EXE 中的页面、后端版本、原生 DLL、托盘与 Tcl/Tk。备份旧 EXE 后替换本机安装，确认原生窗口启动。
+4. 校验 EXE 中的页面、后端版本、原生 DLL、托盘、图片处理与卡片分享。Web 版不再需要旧版窗口的 Tcl/Tk 和构建工具 setuptools；旧入口 main.py 仍需 Tk。备份旧 EXE 后替换本机安装，确认原生窗口启动。
 5. 只提交应用源码、长期测试与发布文档；**不能上传 API Key、用户配置、任务/历史 JSON、图片缓存或用户模型/素材目录**。
 6. 正常推送 main，不强推。附件清单须绑定这次提交的完整 SHA。
 7. Release 附件按发行形态命名：`CivitaiFreeTool-<版本>-Standalone.exe`（纯 EXE）、`CivitaiFreeTool-<版本>-Setup.exe`（安装器）、`CivitaiFreeTool-<版本>-Portable.zip`（免安装 exe+文件），另加 Chrome 扩展 ZIP、Firefox 扩展 ZIP、源码 ZIP、SHA256SUMS.txt；扩展 ZIP 的 manifest.json 必须位于根目录，不嵌套旧 ZIP。
