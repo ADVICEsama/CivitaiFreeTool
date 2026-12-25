@@ -7,7 +7,7 @@ const SETTINGS_CATEGORIES = [
   { id: "performance", label: "性能", icon: "settings", description: "四档性能、动画与绘制帧率、GPU 兼容性及缓存；按设备调整，不改变模型文件。" },
   { id: "shortcuts", label: "快捷键", icon: "settings", description: "默认关闭。点击按钮绑定，修改后可单项重置到初始；Esc / 退格清除，删除模型仍需确认。" },
   { id: "network", label: "网络与代理", icon: "globe", description: "网络正常时无需改动。关闭证书验证会降低连接安全性。" },
-  { id: "translation", label: "翻译服务", icon: "file", description: "配置百度翻译账号，决定简介和文件名是否汉化。" },
+  { id: "translation", label: "翻译服务", icon: "file", description: "配置模型简介翻译，保留原文和触发词。" },
   { id: "organize", label: "分类规则", icon: "tag", description: "这里定义模型的整理方式；保存设置本身不会移动任何文件。" },
   { id: "advanced", label: "高级与启动", icon: "settings", description: "启动、窗口及兼容性选项。不确定用途时建议保留默认值。" },
   { id: "maintenance", label: "维护与帮助", icon: "shield", description: "缓存清理、日志和使用引导。清理缓存不删除模型主文件。" },
@@ -77,8 +77,11 @@ function settingCategory(key, oldGroup) {
 // Fallback for older/sparse configs as well as the isolated preview. Keep in sync with config.DEFAULTS.
 const SETTING_NUMBER_DEFAULTS=Object.freeze({max_concurrent_downloads:3,download_timeout:300,download_retry:5,hash_threads:4,name_scroll_speed:70,name_scroll_start_pause:350,name_scroll_end_pause:250,window_wait_seconds:30,effects_fps_limit:60,gallery_cache_mb:1024});
 function settingRow(key, label, type, opts, tip) {
-  if(String(key||'').startsWith('translation_')){label=CFTI18n.t('translation.'+key);tip=CFTI18n.t('translation.help');}
-  const value = (key==='translation_provider'?(state.cfg[key]||(state.cfg.baidu_appid&&state.cfg.baidu_key?'baidu':'mymemory')):state.cfg[key]) ?? ({...SETTING_NUMBER_DEFAULTS,ui_text_size:"standard",window_appearance:"theme",performance_profile:"custom",ui_animations:true,pause_effects_while_dragging:true,download_cover:true})[key];
+  if (/^(translation_|deepseek_)/.test(key)) {
+    label = CFTI18n.t('translation.' + key);
+    tip = CFTTranslation.help(key);
+  }
+  const value = (key.startsWith('translation_') ? CFTTranslation.value(key, state.cfg) : state.cfg[key]) ?? ({...SETTING_NUMBER_DEFAULTS,ui_text_size:"standard",window_appearance:"theme",performance_profile:"custom",ui_animations:true,pause_effects_while_dragging:true,download_cover:true})[key];
   const numberDefault=SETTING_NUMBER_DEFAULTS[key];
   const numericHint=type==='number'&&numberDefault!==undefined?' data-default="'+numberDefault+'" placeholder="默认 '+numberDefault+'"':'';
   const id = "setting-" + key;
@@ -98,6 +101,8 @@ function settingRow(key, label, type, opts, tip) {
   } else if (type === "range") {
     const fallback={masonry_card_width:220,model_grid_size:220,model_page_size:60,model_glow_opacity:100}[key]??opts[0],numeric=value!=null&&value!==''&&Number.isFinite(Number(value))?Number(value):fallback,unit=key==='model_glow_opacity'?'%':key==='model_page_size'?' 个':' px',output=key==='masonry_card_width'?'masonrySizeSettings':'setting-'+key+'-output';
     input = '<div class="setting-range"><input type="range"'+attrs+' min="'+opts[0]+'" max="'+opts[1]+'" step="'+opts[2]+'" value="'+numeric+'"/><output id="'+output+'">'+numeric+unit+'</output></div>';
+  } else if (type === "prompt") {
+    input = '<textarea class="input" rows="6" spellcheck="false"' + attrs + '>' + esc(value || "") + '</textarea>';
   } else if (type === "dirs") {
     const dirs = (Array.isArray(value) && value.length) ? value : (state.cfg.models_dir ? [state.cfg.models_dir] : []);
     input = '<textarea class="input" rows="3"' + attrs + ' placeholder="D:\\ComfyUI\\models&#10;D:\\WebUI\\models">' + esc(dirs.join("\n")) + '</textarea>';
@@ -154,6 +159,7 @@ function buildWorkbenchSettings() {
     (c.id === "appearance" ? appearance : "") + (c.id === "organize" ? '<div class="organize-layout"><div>' : "") + grouped[c.id].join("") + (c.id === "organize" ? '</div>' + guide + '</div>' : "") + (c.id === "translation" ? translation : "") + (c.id === "maintenance" ? maintenance : "") + '</section>').join("") + '<p class="settings-empty" id="settingsEmpty" hidden>没有匹配的设置，试试“下载”“路径”或“主题”。</p></div></div>';
   form.querySelectorAll("[data-settings-category]").forEach(b => b.addEventListener("click", () => showSettingsCategory(b.dataset.settingsCategory)));
   $("#settingsSearch").addEventListener("input", filterWorkbenchSettings);
+  CFTTranslation.refresh();
   applyWorkbenchThemeOptions();
   setModelListSize(state.cfg.model_list_size,false);
   showSettingsCategory(settingsCategory);
@@ -315,8 +321,7 @@ function isWorkbenchSettingRelevant(key) {
   const theme=document.documentElement.dataset.theme,endfield=['dark_endfield','light_endfield'].includes(theme);
   if(String(key||'').startsWith('download_hud_')&&key!=='download_hud_enabled'&&key!=='download_hud_motion')return state.cfg.download_hud_enabled!==false;
   if(key==='download_hud_motion'&&state.cfg.download_hud_enabled===false)return false;
-  if(String(key||'').startsWith('translation_')&&key!=='translation_provider')return ['deepseek','opencode','custom'].includes(document.getElementById('setting-translation_provider')?.value||state.cfg.translation_provider);
-  if(['baidu_appid','baidu_key'].includes(key))return (document.getElementById('setting-translation_provider')?.value||state.cfg.translation_provider||((state.cfg.baidu_appid&&state.cfg.baidu_key)?'baidu':'mymemory'))==='baidu';
+  if (/^(translation_|deepseek_|baidu_)/.test(key)) return CFTTranslation.relevant(key);
   if(key==='endfield_parallax')return endfield;
   if(['window_appearance','ambient_bg'].includes(key))return !endfield;
   if(['custom_accent_enabled','custom_accent'].includes(key)&&endfield)return false;
@@ -337,7 +342,9 @@ function filterWorkbenchSettings() {
     });
     total += matches;
     panel.hidden = q ? !matches : panel.dataset.settingsPanel !== settingsCategory;
-    panel.querySelectorAll(".organize-guide, .appearance-preview, .bd-links").forEach(el => el.hidden = !!q);
+    panel.querySelectorAll(".organize-guide, .appearance-preview, .bd-links").forEach(el => {
+      el.hidden = !!q || (el.classList.contains('bd-links') && !CFTTranslation.relevant('baidu_appid'));
+    });
   });
   $$("[data-settings-category]").forEach(tab => {
     const active = !q && tab.dataset.settingsCategory === settingsCategory;

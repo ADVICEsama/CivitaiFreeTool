@@ -86,7 +86,7 @@ def reverse_by_hash(file_path, api, cfg, progress_cb=None, translate_desc=False,
         result["info_path"] = out_path
         if translate_desc and info.get("description"):
             translated = translator.translate(
-                info["description"], cfg=cfg,
+                info["description"], cfg=cfg, description=True,
                 appid=((cfg or {}).get("baidu_appid") or "").strip(),
                 key=((cfg or {}).get("baidu_key") or "").strip())
             if translated and translated != info["description"]:
@@ -94,6 +94,7 @@ def reverse_by_hash(file_path, api, cfg, progress_cb=None, translate_desc=False,
                     with open(out_path, "r", encoding="utf-8") as f:
                         d = json.load(f)
                     d["description_translated"] = translated
+                    d["description_zh"] = translated
                     with open(out_path, "w", encoding="utf-8") as f:
                         json.dump(d, f, ensure_ascii=False, indent=2)
                     result["translated"] = True
@@ -237,7 +238,7 @@ def info_to_sd_metadata(info):
         "tags": info.get("tags") or [],
         "author": info.get("creator") or "",
         "description": strip_html(info.get("description") or ""),
-        "description_zh": strip_html(info.get("description_translated") or "") or None,
+        "description_zh": info.get("description_zh") or info.get("description_translated") or None,
         "url": info.get("url") or "",
         "nsfw": bool(info.get("nsfw")),
         "stats": {

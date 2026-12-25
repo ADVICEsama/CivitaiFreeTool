@@ -45,6 +45,14 @@ html[data-endfield=true] #settingsForm .setting-row:hover{border-color:color-mix
 html[data-endfield=true] #settingsForm .setting-copy label{font-size:17px;font-weight:500;margin-bottom:3px}
 html[data-endfield=true] #settingsForm .setting-copy p{font-size:11px;line-height:1.65;margin:0;max-width:680px}
 html[data-endfield=true] #settingsForm .setting-control{width:100%;text-align:right}
+html body #settingsForm #settings-translation [data-setting-key="deepseek_prompt"] {
+  grid-template-columns:minmax(0,1fr); gap:9px;
+}
+#settingsForm #settings-translation #setting-deepseek_prompt {
+  display:block; text-align:left; font:inherit; line-height:1.65;
+  min-height:8em; height:clamp(10em,22vh,16em); padding:10px 14px; resize:vertical;
+}
+#settings-translation .bd-links[hidden] { display:none !important }
 html[data-endfield=true] #settingsForm :is(input.input,textarea.input){font-family:inherit;background:color-mix(in srgb,var(--surface) 88%,transparent);font-size:14px;border-color:var(--border);min-height:38px}
 html[data-endfield=true] #settingsForm .setting-control select.ef-select-native{display:none}
 .ef-select-trigger,.ef-switch-off,.ef-settings-summary{display:none}

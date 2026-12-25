@@ -657,6 +657,7 @@ class Api:
         elif self.cfg.get("models_dir") not in out:
             self.cfg["models_dir"] = out[0]
         self.cfg["api_key"] = str(self.cfg.get("api_key") or "").strip()
+        translator.normalize_translation_settings(self.cfg)
         config.normalize_ui_preferences(self.cfg)
         ok = config.save(self.cfg)
         if not ok:
@@ -4282,78 +4283,89 @@ class Api:
         threading.Thread(target=work, daemon=True).start()
         return {"started": True}
 
-    def mm_translate_descs(self, paths=None):
+    def mm_translate_descs(self, paths=None, retranslate=False):
         """把模型简介翻译成中文，写回详情页实际读取的元数据文件（find_info_file 同源）
         与 .json（保留英文原文，新增 description_zh 字段）。
         只翻译简介，不翻译触发词——触发词需保持英文原文用于提示词。"""
-        appid = self.cfg.get("baidu_appid", "").strip()
-        key = self.cfg.get("baidu_key", "").strip()
+        if (getattr(self, "mm_progress", None) or {}).get("running"):
+            return {"started": False, "msg": "已有模型操作正在进行，请稍后再试"}
+        cfg = dict(self.cfg)
+        translator.normalize_translation_settings(cfg)
+        if cfg["translation_provider"] == "deepseek" and not cfg["deepseek_api_key"].strip():
+            return {"started": False, "msg": "请先在「设置 → 翻译服务」填写并保存 DeepSeek API Key"}
         rows = self._selected_model_rows(paths)
         if not rows:return {"started":False,"msg":"当前选择没有可处理的模型，请刷新列表重新选择"}
-        self.mm_progress = {"running": True, "total": len(rows), "done": 0, "msg": "", "result": 0}
+        progress = self.mm_progress = {"running": True, "total": len(rows), "done": 0,
+            "msg": "正在翻译简介", "result": 0, "job_id": uuid.uuid4().hex}
 
         def work():
             ok = 0
-            no_desc = 0
-            already = 0
+            no_desc = already = failed = 0
             for r in rows:
                 b, _ = os.path.splitext(r["path"])
                 try:
                     info_path = model_manager.find_info_file(r["path"])
                     json_path = b + ".json"
-                    info = {}
-                    sd = {}
-                    if info_path:
-                        with open(info_path, "r", encoding="utf-8") as f:
-                            info = json.load(f)
-                    if os.path.exists(json_path):
-                        with open(json_path, "r", encoding="utf-8") as f:
-                            sd = json.load(f)
+                    records = {}
+                    stamps = {}
+                    for target in dict.fromkeys((info_path, json_path)):
+                        if target and os.path.isfile(target):
+                            with open(target, "r", encoding="utf-8") as f:
+                                stamps[target] = os.fstat(f.fileno()).st_mtime_ns
+                                records[target] = json.load(f)
+                    info = records.get(info_path, {})
+                    sd = records.get(json_path, {})
                     changed = False
-                    desc = (info.get("description") or sd.get("description") or "").strip()
-                    zh_in_info = info.get("description_zh")
-                    zh_in_sd = sd.get("description_zh")
-                    if not desc:
+                    desc = info.get("description") or sd.get("description") or ""
+                    zh_in_info = info.get("description_zh") or info.get("description_translated")
+                    zh_in_sd = sd.get("description_zh") or sd.get("description_translated")
+                    if not desc.strip():
                         no_desc += 1
-                    elif zh_in_info:
+                    elif zh_in_info and not retranslate:
                         already += 1
-                    elif zh_in_sd:
+                    elif zh_in_sd and not retranslate:
                         # 详情页同源文件缺中文但 .json 已有（旧版翻译只写了 .json）→ 同步过来
                         info["description_zh"] = zh_in_sd
                         changed = True
-                    elif not translator._is_cjk(desc):
-                        zh = translator.translate(desc, appid, key, cfg=self.cfg)
+                    elif retranslate or not translator._is_cjk(desc) or re.search(r"[\u3040-\u30ff\uac00-\ud7af]", desc):
+                        zh = translator.translate(desc, cfg=cfg, strict=True, description=True)
                         if zh and zh != desc:
-                            info["description_zh"] = zh
-                            sd["description_zh"] = zh
+                            for record in (info, sd):
+                                record["description_zh"] = zh
+                                if "description_translated" in record:
+                                    record["description_translated"] = zh
                             changed = True
+                        else:
+                            already += 1
                     else:
                         already += 1
                     if changed:
-                        if info_path:
-                            with open(info_path, "w", encoding="utf-8") as f:
-                                json.dump(info, f, ensure_ascii=False, indent=2)
-                        if os.path.exists(json_path):
-                            with open(json_path, "w", encoding="utf-8") as f:
-                                json.dump(sd, f, ensure_ascii=False, indent=2)
+                        # Translation may take seconds. Never revert edits or recreate a moved file.
+                        if any(os.stat(path).st_mtime_ns != stamp for path, stamp in stamps.items()):
+                            raise OSError("metadata changed")
+                        for path, record in records.items():
+                            if record is sd and sd is not info and zh_in_sd and not retranslate:
+                                continue
+                            if not config._save_json_atomic(path, record):
+                                raise OSError("metadata")
                         ok += 1
                 except Exception:
-                    pass
-                self.mm_progress["done"] += 1
-            self.mm_progress["running"] = False
-            self.mm_progress["result"] = ok
-            if ok:
-                msg = "简介已翻译成中文（触发词保持英文原文，不参与翻译）"
+                    failed += 1
+                progress["done"] += 1
+            if failed:
+                msg = f"简介翻译成功 {ok}，失败 {failed}。请检查翻译服务、额度及文件写入权限"
+            elif ok:
+                msg = f"已翻译 {ok} 个模型的简介，原文和触发词已保留"
             elif no_desc == len(rows):
                 msg = "该模型暂无简介可翻译（触发词保持英文原文，不参与翻译）"
             elif already == len(rows):
                 msg = "简介已经是中文（已翻译过）"
             else:
-                msg = "没有可翻译的内容（或翻译服务不可用，请检查设置 → 百度翻译配置）"
-            self.mm_progress["msg"] = msg
+                msg = "没有需要翻译的简介"
+            progress.update(result=ok, msg=msg, running=False)
 
         threading.Thread(target=work, daemon=True).start()
-        return {"started": True}
+        return {"started": True, "job_id": progress["job_id"]}
 
     def mm_open_site(self, path):
         r = next((x for x in self.model_rows if x["path"] == path), None)
@@ -4861,12 +4873,13 @@ class Api:
             return {"ok": False, "msg": _friendly_api_error(e)}
 
     def test_translation_service(self, settings=None):
-        allowed = ("translation_provider", "translation_protocol", "translation_base_url", "translation_model", "translation_api_key", "baidu_appid", "baidu_key")
+        allowed = ("translation_provider", "translation_protocol", "translation_base_url", "translation_model",
+                   "translation_api_key", "deepseek_api_key", "deepseek_prompt", "baidu_appid", "baidu_key")
         cfg = dict(self.cfg)
         if isinstance(settings, dict):
             cfg.update({k: str(v) for k, v in settings.items() if k in allowed})
         try:
-            result = translator.translate("Hello, world.", cfg=cfg, strict=True)
+            result = translator.translate("Hello, world.", cfg=cfg, strict=True, description=True)
             return {"ok": True, "text": result}
         except Exception:
             return {"ok": False, "error": "translation.failed"}

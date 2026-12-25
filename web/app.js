@@ -3271,6 +3271,7 @@ function mmOp(name, fn) {
     setStatus(name + " 开始 ...");
     fn(paths).then(result=>{
       if(!result?.started){setStatus(result?.msg||"操作未开始");return;}
+      if(name === "mmTranslate") return pollTranslation(result.job_id, paths);
       pollMmProgress(name === "mmCovers" ? paths : null);
     }).catch(()=>setStatus("操作未开始，请重试"));
   });
@@ -3436,7 +3437,7 @@ let detailGeneration = 0;
 let detailImgIdx = 0;
 let detailImgLocalPath = null;
 // ===== 简介富文本：白名单 sanitize + 纯文本转换（零依赖；不直接 innerHTML 注入 C 站原始 HTML） =====
-const DESC_OK_TAGS = { P: 1, BR: 1, STRONG: 1, B: 1, EM: 1, I: 1, U: 1, S: 1, DEL: 1, INS: 1, UL: 1, OL: 1, LI: 1, H1: 1, H2: 1, H3: 1, H4: 1, BLOCKQUOTE: 1, CODE: 1, PRE: 1, A: 1, IMG: 1, HR: 1, SPAN: 1, DIV: 1, FONT: 1, SUB: 1, SUP: 1 };
+const DESC_OK_TAGS = { P: 1, BR: 1, STRONG: 1, B: 1, EM: 1, I: 1, U: 1, S: 1, DEL: 1, INS: 1, UL: 1, OL: 1, LI: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1, BLOCKQUOTE: 1, CODE: 1, PRE: 1, A: 1, IMG: 1, HR: 1, SPAN: 1, DIV: 1, FONT: 1, SUB: 1, SUP: 1, TABLE: 1, THEAD: 1, TBODY: 1, TFOOT: 1, TR: 1, TH: 1, TD: 1, CAPTION: 1 };
 const DESC_DROP_TAGS = { SCRIPT: 1, STYLE: 1, IFRAME: 1, OBJECT: 1, EMBED: 1, FORM: 1, INPUT: 1, BUTTON: 1, TEXTAREA: 1, SELECT: 1, LINK: 1, META: 1, SVG: 1, MATH: 1, VIDEO: 1, AUDIO: 1, SOURCE: 1 };
 function sanitizeDescHtml(html) {
   if (!html) return "";
@@ -3575,7 +3576,7 @@ async function showModelDetail(path, historyId = "", options = {}) {
   const creator = (info.creator && info.creator.username) || info.creator || "";
   const trained = Array.isArray(info.trainedWords) ? info.trainedWords : [];
   const descOrig = String(info.description || "");            // C 站原始 description（HTML 富文本，保持原样）
-  const descZh = String(info.description_zh || "");           // 中文翻译（纯文本）
+  const descZh = String(info.description_zh || info.description_translated || "");
   const descIsRich = /<[a-z][\s\S]*>/i.test(descOrig);       // 含标签 → 富文本
   const descRich = descIsRich ? sanitizeDescHtml(descOrig) : "";
   const descPlain = descIsRich ? descToPlain(descOrig) : descOrig;   // 复制用：纯文本、保留段落
@@ -3648,7 +3649,7 @@ async function showModelDetail(path, historyId = "", options = {}) {
       '<div class="dt-ag"><div class="dt-ag-h">信息处理</div><div class="dt-ag-b">' +
         '<button class="btn" id="dRp" data-tip="从 C 站匹配该模型的名字/触发词/封面">' + _icon("upload") + '识别模型信息</button>' +
         '<button class="btn" id="dSync" data-tip="立即从 C 站重新匹配并写回本模型信息（模型名/触发词/版本/封面，沿用现有识别逻辑）">' + _icon("refresh") + '从 C 站同步</button>' +
-        '<button class="btn" id="dTranslate" data-tip="把简介翻译成中文（需在设置配置百度翻译）">' + _icon("globe") + '翻译成中文</button>' +
+        '<button class="btn" id="dTranslate" data-tip="' + esc(CFTI18n.t('translation.detailHint')) + '">' + _icon("globe") + esc(CFTI18n.t(descZh ? 'translation.redo' : 'translation.description')) + '</button>' +
         '<button class="btn" id="dLocalize" data-tip="把本地文件名翻译成中文">' + _icon("globe") + '文件名翻中文</button>' +
         '<button class="btn" id="dJson" data-tip="生成 WebUI 能识别的元数据文件">' + _icon("file") + '生成 SD 可读 JSON</button>' +
       "</div></div>" +
@@ -3794,11 +3795,16 @@ async function showModelDetail(path, historyId = "", options = {}) {
       showModelDetail(path);
     });
   });
-  $("#dTranslate", panel).addEventListener("click", async () => {
-    setStatus("翻译成中文中...");
-    const r = await api.call("mm_translate_descs", [d.path]);
-    setStatus(r && r.msg ? r.msg : "翻译完成");
-    showModelDetail(d.path);  // 保持面板，刷新内容
+  $("#dTranslate", panel).addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const result = await api.call("mm_translate_descs", [d.path], !!descZh);
+      if (!result?.started) { setStatus(result?.msg || CFTI18n.t('translation.test.failed')); return; }
+      setStatus(CFTI18n.t('translation.busy'));
+      await pollTranslation(result.job_id, [d.path]);
+    } catch { setStatus(CFTI18n.t('translation.test.failed')); }
+    finally { button.disabled = false; }
   });
   $("#dLocalize", panel).addEventListener("click", async () => {
     setStatus("文件名翻中文中...");
@@ -4520,6 +4526,19 @@ mmOp("mmVerify", (p) => api.call("mm_verify", p));
 mmOp("mmJson", (p) => api.call("mm_gen_json", p, true));
 document.addEventListener('click',e=>{if(e.target.closest('#mmBatchCovers'))$('#mmCovers').click();});
 mmOp("mmCovers", (p) => api.call("mm_download_covers", p));
+async function pollTranslation(jobId, paths) {
+  while (true) {
+    const p = await api.call("get_mm_progress");
+    if (!p || p.job_id !== jobId) return;
+    setStatus(p.running ? CFTI18n.t('translation.busy') + " " + p.done + "/" + p.total : p.msg);
+    if (!p.running) {
+      if (p.result && detailRow && !detailRow.history_id && paths.includes(detailRow.path) &&
+          document.body.classList.contains("model-detail-open")) await showModelDetail(detailRow.path);
+      return;
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+}
 mmOp("mmTranslate", (p) => api.call("mm_translate_descs", p));
 $("#mmOrganize").addEventListener("click", async () => {
   if (!(state.cfg && state.cfg.target_env)) {
@@ -4865,11 +4884,13 @@ const SETTING_FIELDS = [
   ["下载", "ask_move_after_download", "完成后询问移动分类", "bool"],
   ["下载", "rename_clean_rules", "文件名清理符号", "select", [["", "不清理"], ["comma", "去逗号（推荐）"], ["comma,paren", "去逗号 + 括号"], ["comma,paren,dash", "去逗号+括号，横线/下划线→空格"]]],
   ["下载", "metadata_format", "metadata 格式", "select", ["sd", "civitai", "both"]],
-  ["翻译", "translation_provider", "翻译服务", "select", [["mymemory","MyMemory"],["baidu","Baidu"],["deepseek","DeepSeek"],["opencode","OpenCode Zen"],["custom","OpenAI-compatible API"]]],
+  ["翻译", "translation_provider", "翻译服务", "select", [["deepseek","DeepSeek"],["mymemory","MyMemory"],["baidu","Baidu"],["opencode","OpenCode Zen"],["custom","OpenAI-compatible API"]]],
+  ["翻译", "deepseek_api_key", "DeepSeek API Key", "password"],
   ["翻译", "translation_protocol", "API 协议", "select", [["chat","OpenAI Chat Completions"],["responses","OpenAI Responses"],["anthropic","Anthropic Messages"],["gemini","Google Gemini"]]],
   ["翻译", "translation_base_url", "API 地址", "text"],
   ["翻译", "translation_model", "模型 ID", "text"],
   ["翻译", "translation_api_key", "API Key", "password"],
+  ["翻译", "deepseek_prompt", "简介翻译提示词", "prompt"],
   ["翻译", "baidu_appid", "百度翻译 APP ID", "text"],
   ["翻译", "baidu_key", "百度翻译密钥", "password"],
   ["翻译", "auto_translate", "反向解析自动翻译", "bool"],
@@ -5034,7 +5055,7 @@ const SETTING_TIPS = {
   "metadata_format": "sd = WebUI 能直接识别的扁平 json；civitai = C 站原始 info 结构；both = 两个都生成（.civitai.info 始终生成）",
   "baidu_appid": "百度翻译开放平台 APP ID（免费申请），用于反向解析自动翻译模型名/简介",
   "baidu_key": "百度翻译开放平台密钥，与 APP ID 配套",
-  "auto_translate": "反向解析时自动把模型名/简介翻译成中文",
+  "auto_translate": "反向解析时将简介发送给所选翻译服务，可能产生 API 费用。关闭后仍可手动翻译。",
   "translate_filename": "下载时把模型名翻译成中文作为文件名（需要配置百度翻译）",
   "theme": "界面主题只提供终末地亮色和暗色；两种模式统一使用黄色强调色，字体和布局可独立调整",
   "ui_zoom": "界面整体缩放比例（百分比）",
@@ -5118,7 +5139,7 @@ async function saveSettings() {
     if(el.dataset.valueType==='json'){try{cfg[k]=JSON.parse(el.value);}catch{cfg[k]={};}}
     else if (el.type === "checkbox") cfg[k] = el.checked;
     else if (el.type === "number") cfg[k] = Number(el.value);
-    else if (el.tagName === "TEXTAREA") cfg[k] = el.value.split("\n").map((s) => s.trim()).filter(Boolean);
+    else if (el.tagName === "TEXTAREA" && k === "models_dirs") cfg[k] = el.value.split("\n").map((s) => s.trim()).filter(Boolean);
     else cfg[k] = el.value;
   });
   updateOrganizeBtns();
@@ -5261,7 +5282,7 @@ $("#btnTestApi").addEventListener("click", async () => {
 });
 $("#btnTestBaidu").addEventListener("click", async () => {
   const button=document.getElementById('btnTestBaidu');button.disabled=true;
-  try{const fields={};for(const key of ['translation_provider','translation_protocol','translation_base_url','translation_model','translation_api_key','baidu_appid','baidu_key'])fields[key]=document.getElementById('setting-'+key)?.value||'';
+  try{const fields=CFTTranslation.testFields();
   const r=await api.call('test_translation_service',fields);showToast(r?.ok?CFTI18n.t('translation.test.ok')+' '+r.text:CFTI18n.t('translation.test.failed'));}catch{showToast(CFTI18n.t('translation.test.failed'));}finally{button.disabled=false;}
 });
 $("#btnOnboarding").addEventListener("click", () => showOnboarding());

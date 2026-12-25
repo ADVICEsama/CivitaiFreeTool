@@ -10,6 +10,7 @@ import threading
 import shutil
 
 import data_storage
+import translator
 INSTALL_DIR = os.path.dirname(os.path.abspath(sys.executable if getattr(sys,"frozen",False) else __file__))
 APP_DIR, STORAGE_WARNING = data_storage.resolve_directory(INSTALL_DIR, use_global=bool(getattr(sys,"frozen",False)))
 
@@ -95,11 +96,13 @@ DEFAULTS = {
     "theme": "dark_endfield",           # 终末地主题：dark_endfield / light_endfield
     "frameless": False,                 # 无边框窗口（自绘标题栏）
     "site_domain": "civitai.red",       # 站点域名（展示/打开链接用；API 仍走 civitai.com）
-    "translation_provider": "",  # 空值兼容旧百度配置；新用户默认 MyMemory
+    "translation_provider": "",  # load 时兼容旧百度配置；新用户使用 DeepSeek
     "translation_protocol": "chat",
     "translation_base_url": "",
     "translation_model": "",
     "translation_api_key": "",
+    "deepseek_api_key": "",
+    "deepseek_prompt": translator.DEEPSEEK_DESCRIPTION_PROMPT,
     "baidu_appid": "",                  # 百度翻译开放平台 APP ID
     "baidu_key": "",                    # 百度翻译开放平台密钥
     "translate_filename": False,        # 下载时把模型名翻译成中文作为文件名
@@ -229,6 +232,9 @@ def load():
     except Exception:
         pass
     _import_legacy(cfg)
+    if disk.get("translation_provider") == "deepseek" and "deepseek_api_key" not in disk:
+        cfg.pop("deepseek_api_key", None)  # 旧版与其他服务共用密钥字段
+    translator.normalize_translation_settings(cfg)
     if "download_name_mode" not in disk and cfg.get("translate_filename") is True: cfg["download_name_mode"] = "chinese"
     # 旧配置只有 dark_mode 时兼容为 theme
     if "theme" not in disk:

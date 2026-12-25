@@ -1399,6 +1399,9 @@ html[data-theme="dark_endfield"]{ color-scheme: dark; }
 /* ===== 详情页：中文翻译块（v2.2.5 对齐简介排版）===== */
 .detail-desc-zh { margin-top: 10px; padding: 10px 12px; background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; font-size: calc(13px * var(--type-scale, 1)); line-height: 1.65; color: var(--text); word-break: break-word; }
 .detail-desc-zh.plain { white-space: pre-wrap; }
+.detail-desc-zh .dz-label { display:flex; width:fit-content; }
+:is(.detail-desc,.detail-desc-zh) table { border-collapse:collapse; max-width:100%; overflow-wrap:anywhere; }
+:is(.detail-desc,.detail-desc-zh) :is(th,td) { border:1px solid var(--border); padding:4px 8px; }
 .detail-desc-zh p { margin: 0 0 8px; }
 .detail-desc-zh p:last-child { margin-bottom: 0; }
 .detail-desc-zh ul, .detail-desc-zh ol { margin: 4px 0 8px; padding-left: 22px; }
