@@ -53,11 +53,16 @@ if(old===fresh)throw Error('Two distinct checkouts required');
      await document.fonts.ready;
      const selectors=['.nav-tab','.page.active .page-title','.page.active button','.page.active table thead th','#mmMasonry>.ms-card:nth-child(-n+24)'];
      const out=[];
+     // Cards can have a decoded image below the toolbar-locked viewport.
+     // Their buttons can lie inside the window but outside the scroll clip.
+     const vp=document.querySelector('#mmMasonryViewport');
+     const clip=vp && getComputedStyle(vp).overflowY!=='visible' ? vp.getBoundingClientRect() : null;
      for(const selector of selectors){
       const nodes=document.querySelectorAll(selector);
       for(const el of nodes){
        const s=getComputedStyle(el),r=el.getBoundingClientRect();
        if(!r.width||!r.height||r.top>innerHeight||r.bottom<0||s.visibility==='hidden')continue;
+       if(clip&&vp.contains(el)&&(r.bottom<=clip.top||r.top>=clip.bottom))continue;
        out.push([el.id||el.tagName,Math.round(r.left),Math.round(r.top),el.offsetWidth,el.offsetHeight,s.fontFamily,s.fontSize,s.fontWeight,s.lineHeight,s.animationName,s.animationDuration,s.transitionDuration])
       }
      }

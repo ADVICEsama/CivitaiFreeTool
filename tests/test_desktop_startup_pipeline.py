@@ -6,12 +6,50 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image
 
 import config
+import main_web
 import webui
+
+
+class NativeStartupTests(unittest.TestCase):
+    def test_optional_gdi_probe_releases_only_its_own_resources(self):
+        for startup, lookup in [(1, 0), (0, 1), (0, 0)]:
+            with self.subTest(startup=startup, lookup=lookup):
+                gdip = Mock()
+                gdip.GdiplusStartup.return_value = startup
+                gdip.GdipGetGenericFontFamilySansSerif.return_value = lookup
+                ready = Mock()
+                with patch("ctypes.WinDLL", return_value=gdip, create=True):
+                    main_web._warm_form_fonts(ready)
+                self.assertEqual(gdip.GdipGetGenericFontFamilySansSerif.call_count, int(not startup))
+                self.assertEqual(gdip.GdiplusShutdown.call_count, int(not startup))
+                self.assertEqual(gdip.GdipDeleteFontFamily.call_count, int(not (startup or lookup)))
+                self.assertEqual(ready.wait.call_count, int(not (startup or lookup)))
+
+    def test_missing_native_library_does_not_block_startup(self):
+        ready = Mock()
+        with patch("ctypes.WinDLL", side_effect=OSError, create=True):
+            main_web._warm_form_fonts(ready)
+        ready.wait.assert_not_called()
+
+    def test_fresh_profile_keeps_compositing_and_respects_overrides(self):
+        args = main_web._webview_gpu_arguments
+        quoted = '--log-file="C:/Test  Name/file.log"'
+        default = args(quoted, False)
+        self.assertTrue(default.startswith(quoted))
+        self.assertNotIn('--disable-gpu', default.split())
+        for arg in ('--disable-gpu-rasterization', '--disable-skia-graphite', '--disable-accelerated-2d-canvas'):
+            self.assertIn(arg, default.split())
+        self.assertEqual(args(default, False), default)
+        self.assertEqual(args(quoted, True), quoted + ' --disable-gpu')
+        for flag in ('--disable-gpu', '--enable-gpu-rasterization', '--force-gpu-rasterization'):
+            self.assertEqual(args(flag, False), flag)
+        for flag in ('--enable-features=SkiaGraphite', '--enable-accelerated-2d-canvas'):
+            self.assertEqual(args(flag, False), flag + ' --disable-gpu-rasterization')
 
 
 class DesktopPipelineTests(unittest.TestCase):
@@ -92,6 +130,55 @@ class DesktopPipelineTests(unittest.TestCase):
             with patch('PIL.Image.open', side_effect=AssertionError('disk hit decoded original')) as decode:
                 self.assertEqual(json.loads(self.client.get_covers(paths, size)), response)
                 decode.assert_not_called()
+
+    def test_lookahead_is_bounded_and_not_part_of_visible_result(self):
+        api = self.client
+        api.cfg["performance_profile"] = "extreme"
+        paths = [str(self.root / str(i)) for i in range(14)]
+        for path in paths:
+            Path(path).touch()
+        waiting = threading.Event()
+        release = threading.Event()
+        calls = []
+
+        def read(path, cover, size):
+            calls.append(path)
+            if path != paths[0]:
+                waiting.set()
+                release.wait(4)
+            return "thumb"
+
+        with patch("webui.os.cpu_count", return_value=16), patch("webui._cover_for", side_effect=lambda p: p), \
+                patch.object(api, "_read_cover_thumb", side_effect=read):
+            try:
+                result = json.loads(api.get_covers(paths[:1], 320, paths[1:]))
+                self.assertEqual(result, {paths[0]: "thumb"})
+                self.assertTrue(waiting.wait(2))
+                self.assertLessEqual(len(api._cover_pending), 8)
+                pending = api._queue_gallery_thumb(paths[1], paths[1], 320)
+                self.assertFalse(pending.done())
+                self.assertIs(pending, api._queue_gallery_thumb(paths[1], paths[1], 320))
+                Path(paths[1]).write_bytes(b"changed")
+                self.assertIsNot(pending, api._queue_gallery_thumb(paths[1], paths[1], 320))
+            finally:
+                release.set()
+                api._cover_pool.shutdown()
+        self.assertFalse(api._cover_pending)
+        self.assertEqual(calls.count(paths[1]), 2)
+        self.assertTrue(set(calls).issubset(paths[:9]))
+
+    def test_lookahead_not_used_on_small_cpu_or_large_thumbnails(self):
+        api = self.client
+        api.cfg["performance_profile"] = "high"
+        with patch("webui.os.cpu_count", return_value=4), patch("webui._cover_for", return_value="cover"), \
+                patch.object(api, "_read_cover_thumb", return_value="thumb") as read:
+            api.get_covers(["visible"], 320, ["future"])
+            read.assert_called_once_with("visible", "cover", 320)
+            self.assertEqual(api._cover_lookahead, 0)
+            api._cover_lookahead = 6
+            read.reset_mock()
+            api.get_covers(["visible"], 1024, ["future"])
+            read.assert_called_once_with("visible", "cover", 1024)
 
     def test_worker_budget_and_failure_isolation(self):
         barrier = threading.Barrier(2)

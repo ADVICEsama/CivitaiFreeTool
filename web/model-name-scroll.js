@@ -95,14 +95,21 @@
     });
     const prefs=options(),activity=window.CFTMotion?.activity?.();
     const suspended=document.hidden||(activity&&activity!=='foreground');
+    // Read before toggling .running or starting animations: either can
+    // invalidate layout for the next name in a newly mounted row.
+    const distances=new Map();
+    if(!suspended)for(const [el,r] of records){
+      if(r.kind==='wrap'||!nearNames.has(el)||!r.visible)continue;
+      distances.set(r,Math.max(0,Math.ceil(r.text.getBoundingClientRect().width/zoom-r.viewport.clientWidth)));
+    }
     for(const [el,r] of records){
       if(r.kind==='wrap')continue;
       if(r.signature!==prefs.signature){const changed=r.signature!==undefined;r.animation?.cancel();r.animation=null;r.signature=prefs.signature;if(changed)phases.delete(r.key);r.viewport.classList.remove('running');}
-      if(!nearNames.has(el)||!r.visible||suspended){
+      if(!distances.has(r)){
         if(r.animation?.playState==='running')r.animation.pause();
         continue;
       }
-      const distance=Math.max(0,Math.ceil(r.text.getBoundingClientRect().width/zoom-r.viewport.clientWidth));
+      const distance=distances.get(r);
       if(distance!==r.distance||(motion.matches||window.CFTMotion?.reduced())){r.animation?.cancel();r.animation=null;r.distance=distance;r.viewport.classList.remove('running');}
       if(distance<=2||(motion.matches||window.CFTMotion?.reduced())||!r.visible||document.hidden){r.animation?.pause();continue;}
       if(!r.animation){

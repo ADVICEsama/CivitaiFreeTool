@@ -85,7 +85,7 @@
   popup.addEventListener('toggle',()=>{trigger.setAttribute('aria-expanded',String(popup.open));if(popup.open&&!window.CFTMotion?.reduced())advanced.animate([{opacity:0,transform:'translateX(-16px)'},{opacity:1,transform:'translateX(0)'}],{duration:190,easing:'cubic-bezier(.2,.75,.25,1)'});});document.addEventListener('keydown',e=>{if(e.key==='Escape')popup.open=false;});
  }
  document.addEventListener('click',e=>{if(e.target.closest('.ef-model-detail-close'))closeDetail();if(e.target.closest('#modelCardStyleChoice'))openEditor();});
- const visibility=new IntersectionObserver(entries=>entries.forEach(e=>{e.target.dataset.modelVisible=String(e.isIntersecting);}),{rootMargin:'220px'});
+ const visibility=new IntersectionObserver(entries=>entries.forEach(e=>{e.target.dataset.modelVisible=String(e.isIntersecting);}),{rootMargin:'220px',scrollMargin:'160px 0px'});
  function observeCards(cards){
   if(!cards){visibility.disconnect();cards=document.querySelectorAll('#mmMasonry .ms-card');}
   for(const card of cards)visibility.observe(card);

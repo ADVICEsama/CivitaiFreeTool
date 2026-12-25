@@ -2952,8 +2952,34 @@ class Api:
         except OSError:
             pass
 
-    def get_covers(self, paths, size=64):
-        """Decode independent local images concurrently within a shared two-worker budget."""
+    def _queue_gallery_thumb(self, path, cover, size, *, ahead=False):
+        # Only small previews on high-core machines get look-ahead. Keep the
+        # old two-worker path (including other cover consumers) otherwise.
+        if not self._cover_lookahead or size > 512:
+            if not ahead:
+                return self._cover_pool.submit(self._read_cover_thumb, path, cover, size)
+            return None
+        stat = os.stat(cover)
+        key = (path, stat.st_mtime_ns, stat.st_size, size)
+        identity = (cover, key)
+        with self._cover_cache_lock:
+            pending = self._cover_pending
+            if identity in pending:
+                return pending[identity]
+            if ahead and (key in self._cover_cache or len(pending) >= self._cover_lookahead):
+                return None
+            job = self._cover_pool.submit(self._read_cover_thumb, path, cover, size)
+            pending[identity] = job
+
+            def finished(_):
+                with self._cover_cache_lock:
+                    pending.pop(identity, None)
+
+            job.add_done_callback(finished)
+            return job
+
+    def get_covers(self, paths, size=64, ahead=None):
+        """Return the requested batch only; warm a bounded window without waiting for it."""
         from concurrent.futures import ThreadPoolExecutor
         if not hasattr(self, "_cover_cache_lock"):
             self._cover_cache_lock = threading.RLock()
@@ -2964,7 +2990,14 @@ class Api:
         with self._cover_cache_lock:
             if not hasattr(self, "_cover_pool"):
                 self._cover_write_lock = threading.Lock()
-                self._cover_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="cft-gallery")
+                profile = (getattr(self, "cfg", None) or {}).get("performance_profile")
+                cores = os.cpu_count() or 2
+                workers = 2
+                if cores >= 8 and profile in ("high", "extreme"):
+                    workers = 6 if profile == "extreme" and cores >= 12 else 4
+                self._cover_lookahead = workers + 2 if workers > 2 else 0
+                self._cover_pending = {}
+                self._cover_pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="cft-gallery")
         batch = list(dict.fromkeys(p for p in (paths or [])[:80] if isinstance(p, str) and p))
         out = {}
         # Even a non-gallery consumer cannot queue 80 jobs ahead of the viewport.
@@ -2974,9 +3007,21 @@ class Api:
                 try:
                     cover = _cover_for(path)
                     if cover:
-                        jobs.append((path, self._cover_pool.submit(self._read_cover_thumb, path, cover, size)))
+                        jobs.append((path, self._queue_gallery_thumb(path, cover, size)))
                 except OSError:
                     continue
+            # Never delay visible submissions behind a library-sized queue.
+            # Reuse their futures if a subsequent viewport requests a warm-up.
+            if self._cover_lookahead and size <= 512 and len(batch) <= 4 and isinstance(ahead, list):
+                for path in ahead[:8]:
+                    if not isinstance(path, str) or not path or path in batch:
+                        continue
+                    try:
+                        cover = _cover_for(path)
+                        if cover:
+                            self._queue_gallery_thumb(path, cover, size, ahead=True)
+                    except OSError:
+                        continue
             for path, job in jobs:
                 try:
                     data = job.result()

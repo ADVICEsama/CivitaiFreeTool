@@ -8,6 +8,8 @@ window.CftWorkflow = (() => {
   let nodes = [], selected = -1, revision = 0;
   const workspace = q('.wf-workspace');
   function adapt() {
+    // Reading clientWidth on an inactive tab flushes the entire first layout.
+    if (!workspace.closest('.page.active')) return;
     const width = workspace.clientWidth;
     if (!width) return;
     const scale = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--type-scale')) || 1;

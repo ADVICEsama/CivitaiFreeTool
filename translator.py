@@ -8,7 +8,6 @@ import json
 import random
 import re
 import urllib.parse
-import urllib.request
 
 BAIDU_URL = "https://fanyi-api.baidu.com/api/trans/vip/translate"
 MAX_SEG = 1200        # 单段字符数（百度单次 q 限 6000 字节，中文 3 字节/字，留余量）
@@ -27,6 +26,8 @@ def baidu_translate(text, appid, key, to="zh", from_lang="auto", timeout=15):
     """百度翻译通用 API：md5(appid+q+salt+key) 签名。失败抛异常。"""
     if not text or not appid or not key:
         raise ValueError("百度翻译未配置 APP ID / 密钥")
+    import urllib.request
+
     salt = str(random.randint(10000, 99999))
     sign = hashlib.md5((appid + text + salt + key).encode("utf-8")).hexdigest()
     body = urllib.parse.urlencode({
@@ -154,6 +155,8 @@ def _fragment(value, offset):
 
 
 def _ai_batch(texts, cfg, timeout):
+    import urllib.request
+
     provider, base, model = provider_config(cfg)
     token = cfg.get("translation_api_key")
     if provider == "deepseek":
@@ -271,6 +274,8 @@ def translate(text, appid=None, key=None, timeout=30, cfg=None, strict=False, *,
 
 @lru_cache(maxsize=512)
 def _mymemory(text):
+    import urllib.request
+
     url = "https://api.mymemory.translated.net/get?q=%s&langpair=en|zh-CN" % urllib.parse.quote(text)
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=10) as resp:

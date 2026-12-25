@@ -41,6 +41,7 @@ const server=require('../scripts/preview_endfield_settings.cjs');
         return r.bottom>host.top+1&&r.top<host.bottom-1;
       });
       return shown.length>0&&shown.every(el=>el.querySelector('.ms-img')?.dataset.path===el.dataset.path&&
+        el.dataset.modelVisible!=='false'&&el.querySelector('.ms-img')?.complete&&el.querySelector('.ms-img').naturalWidth>0&&
         el.querySelector('.ms-name')&&el.querySelector('[data-model-favorite]'));
     });
     const counts=await page.evaluate(()=>[document.querySelectorAll('#mmMasonry>.ms-card').length,
@@ -49,6 +50,15 @@ const server=require('../scripts/preview_endfield_settings.cjs');
     assert(counts[1]<150&&counts[2]<=counts[1],'offscreen subtrees or observers retained: '+counts);
   };
   await checkWindow();
+  // The pinned inner scroller must not clip the thumbnail preload band.
+  await page.waitForFunction(()=>{
+    const bottom=document.getElementById('mmMasonryViewport').getBoundingClientRect().bottom;
+    return [...document.querySelectorAll('#mmMasonry .ms-card')].some(card=>{
+      const top=card.getBoundingClientRect().top;
+      const img=card.querySelector('img.ms-img');
+      return top>bottom+10 && top<bottom+180 && img?.complete && img.naturalWidth>0;
+    });
+  },null,{timeout:5000});
   const visible=()=>page.waitForFunction(()=>{
     const host=document.querySelector('#mmMasonryViewport').getBoundingClientRect();
     return [...document.querySelectorAll('#mmMasonry .ms-card[data-model-visible=true]')].some(el=>{

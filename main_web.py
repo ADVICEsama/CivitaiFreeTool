@@ -315,15 +315,53 @@ def _single_instance():
 
 def _webview_gpu_arguments(extra, disable_gpu):
     """Keep compositing accelerated, but avoid WebView2 cold GPU raster stalls."""
-    parts = [arg for arg in extra.split() if arg != "--disable-gpu"]
+    flags = set(extra.split())
+    if "--disable-gpu" in flags:
+        return extra
     if disable_gpu:
-        parts.append("--disable-gpu")
-    elif not any(arg in parts for arg in (
-        "--enable-gpu-rasterization", "--disable-gpu-rasterization",
-        "--force-gpu-rasterization",
-    )):
-        parts.append("--disable-gpu-rasterization")
-    return " ".join(parts)
+        return (extra + " --disable-gpu").strip()
+    # Never override custom raster/Canvas/Skia settings. Keep the original
+    # argument string intact (e.g. a quoted path may contain spaces).
+    if flags.intersection(("--enable-gpu-rasterization", "--force-gpu-rasterization")):
+        return extra
+    additions = []
+    if "--disable-gpu-rasterization" not in flags:
+        additions.append("--disable-gpu-rasterization")
+    # Fresh WebView2 profiles pay a GPU pipeline compilation cost during the
+    # first Canvas2D paints. Keep GPU compositing, pixel ratio and frame policy.
+    if not any("graphite" in arg.lower() or "accelerated-2d-canvas" in arg for arg in flags):
+        additions.extend(("--disable-skia-graphite", "--disable-accelerated-2d-canvas"))
+    return " ".join([extra, *additions]).strip()
+
+
+def _warm_form_fonts(ready):
+    """Overlap GDI+ first use with CLR startup. No control or selected font changes."""
+    import ctypes as ct
+
+    class Startup(ct.Structure):
+        _fields_ = [('version', ct.c_uint32), ('callback', ct.c_void_p),
+                    ('no_thread', ct.c_int), ('no_codecs', ct.c_int)]
+
+    try:
+        gdip = ct.WinDLL('gdiplus.dll', winmode=0x800)  # LOAD_LIBRARY_SEARCH_SYSTEM32
+        token, family = ct.c_size_t(), ct.c_void_p()
+        gdip.GdiplusStartup.argtypes = [ct.POINTER(ct.c_size_t), ct.POINTER(Startup), ct.c_void_p]
+        gdip.GdiplusShutdown.argtypes = [ct.c_size_t]
+        gdip.GdiplusShutdown.restype = None
+        gdip.GdipGetGenericFontFamilySansSerif.argtypes = [ct.POINTER(ct.c_void_p)]
+        gdip.GdipDeleteFontFamily.argtypes = [ct.c_void_p]
+        if gdip.GdiplusStartup(ct.byref(token), ct.byref(Startup(1)), None):
+            return
+        try:
+            if gdip.GdipGetGenericFontFamilySansSerif(ct.byref(family)) == 0:
+                gdip.GdipDeleteFontFamily(family)
+                # Keep our session alive until WinForms has its own GDI+ token.
+                # Never make the UI wait for this optional worker.
+                ready.wait(10)
+        finally:
+            gdip.GdiplusShutdown(token)
+    except (AttributeError, OSError, ct.ArgumentError):
+        pass  # Optional; System.Drawing can initialize as usual.
 
 
 def _configure_local_webview(window):
@@ -641,9 +679,18 @@ def main():
     # 单实例确认后才写 PID / 拉看门狗：第二实例（秒退）绝不能覆盖 app_pid.txt，
     # 否则看门狗会误判宿主已死。
     _write_app_pid()
+    if posix_compat.IS_WINDOWS:
+        form_ready = threading.Event()
+        threading.Thread(target=_warm_form_fonts, args=(form_ready,),
+                         name='cft-form-fonts', daemon=True).start()
     _spawn_external_watchdog()
 
     def prepare_backend():
+        if posix_compat.IS_WINDOWS:
+            # pywebview selects its GUI via platform.system(). Populate the
+            # Windows platform cache off the critical path, alongside CLR.
+            import platform
+            platform.system()
         import webui
         _startup_log("imports ok")
         return webui.Api()
@@ -755,13 +802,13 @@ def main():
         # WebView2 environment and page still initialize while the scan runs.
         if hasattr(window.events, 'before_show'):
             window.events.before_show += api._start_initial_inventory
-        # 仅让页面栅格化走 CPU，避免首次绘制卡片和各页时长时间等帧。
+        # 避免页面和 Canvas2D 首次绘制时等待图形管线编译。
         # 不关闭 GPU 合成；完整软件模式仍只由设置或用户环境变量启用。
         disable_gpu = bool(api.cfg.get("webview_disable_gpu")) or os.environ.get("CFT_WV_DISABLE_GPU") == "1"
         try:
             extra = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "").strip()
             new_extra = _webview_gpu_arguments(extra, disable_gpu)
-            if disable_gpu:
+            if "--disable-gpu" in new_extra.split():
                 _startup_log("webview: --disable-gpu (software rendering, per settings/env)")
             elif "--disable-gpu-rasterization" in new_extra:
                 _startup_log("webview: CPU rasterization, GPU compositing allowed")
@@ -804,9 +851,10 @@ def main():
     except Exception as e:
         _startup_log("close handler failed: %r" % (e,))
     # 进程内观察者：只记录窗口里程碑（重启已由独立进程看门狗负责——建窗死锁会饿死本线程）
-    import threading
     threading.Thread(target=_watchdog_log_only, daemon=True).start()
     def after_shown():
+        if posix_compat.IS_WINDOWS:
+            form_ready.set()
         _startup_log("native window shown")
         browser_bridge.set_ui_state(mode="window", window=_self_visible_window())
         window_appearance.request({"mode": api.cfg.get("window_appearance", "theme"), "theme": api.cfg.get("theme"), "integrated": api.cfg.get("integrated_titlebar", True)})

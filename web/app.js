@@ -148,7 +148,9 @@ let toastTimer = null, toastHideTimer = null, toastFrame = 0, toastLastStatus = 
 function positionToast() {
   const t = document.getElementById("toast"); if (!t) return;
   const actions = document.getElementById("settingsActions"), z = Number(document.documentElement.style.zoom) || 1;
-  const rect = actions?.getBoundingClientRect();
+  // On other pages the settings footer has no box. Asking for its geometry
+  // after a status update forces layout of all newly mounted model cards.
+  const rect = actions?.closest(".page.active") ? actions.getBoundingClientRect() : null;
   const bottom = rect && actions.getClientRects().length && rect.top < innerHeight ? Math.max(24, innerHeight - rect.top + 12) : 24;
   t.style.bottom = bottom / z + "px";
 }
@@ -1559,6 +1561,7 @@ function mmInvalidateCover(path){
   mmCoverEdges.delete(path);
   mmCoverReads.delete(path);
 }
+const mmCardWindowMargin={rootMargin:'600px 0px',scrollMargin:'600px 0px'};
 let mmThumbObserver=null,mmThumbQueue=new Map(),mmThumbNodes=new Map(),mmThumbBusy=false;
 function mmRequiredCoverEdge(){const zoom=Number(document.documentElement.style.zoom)||1,dpr=Math.max(1,devicePixelRatio||1),width=state.mmView==='list'?Math.max(1024,($('#mmTableWrap')?.clientWidth||1200)*.65):Number(state.cfg.masonry_card_width||320);return Math.min(1280,Math.max(320,Math.ceil(width*zoom*dpr/64)*64));}
 function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{if(img.getAttribute('src')!==source||state.coverCache.get(path)!==source)return;img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';};img.src=source;}if(wrap)wrap.dataset.ph=phase;}}
@@ -1578,7 +1581,7 @@ function mmResetCoverRequests(){
   mmCoverReads.clear();
   mmMissingCovers.clear();
 }
-async function mmReadCovers(paths,edge){
+async function mmReadCovers(paths,edge,next=[]){
   const waiting=new Set(),batch=[];
   for(const path of new Set(paths)){
     if(state.coverCache.has(path)){
@@ -1595,7 +1598,11 @@ async function mmReadCovers(paths,edge){
     for(const path of batch)mmCoverReads.set(path,read);
     read.promise=(async()=>{
       try{
-        const raw=await api.call('get_covers',batch,edge);
+        // Only the requested paths cross back over the bridge. Let native
+        // decoders use otherwise idle time on the next few thumbnails.
+        const warm=edge<=512 && (mmPlan()===MM_PROFILE_PLAN.extreme||mmPlan()===MM_PROFILE_PLAN.high);
+        const raw=warm&&next.length ? await api.call('get_covers',batch,edge,next)
+                                    : await api.call('get_covers',batch,edge);
         const covers=typeof raw==='string'?JSON.parse(raw||'{}'):raw;
         if(!covers||typeof covers!=='object'||Array.isArray(covers))throw Error();
         for(const path of batch){
@@ -1630,22 +1637,58 @@ async function mmPumpThumbs(){
       // A minimized WebView can keep its intersections; no new observer event
       // is guaranteed on restore. Leave the remaining visible reads queued.
       if(!$('#page-models.active')||document.hidden)break;
-      const batch=[...mmThumbQueue.keys()].slice(0,4);
-      batch.forEach(p=>mmThumbQueue.delete(p));
-      await mmReadCovers(batch,mmRequiredCoverEdge());
-      await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
+      // Prefer cards already in the paint window to speculative rows.
+      // The visibility observer supplies this flag without a forced layout.
+      const near=[],ahead=[];
+      for(const [path,card] of mmThumbQueue){
+        (card?.dataset?.modelVisible==='false'?ahead:near).push(path);
+        if(near.length===4)break;
+      }
+      const batch=near.concat(ahead).slice(0,4);
+      const upcoming=new Set();
+      let last=-1;
+      for(const path of batch){
+        const idx=Number(mmThumbQueue.get(path)?.dataset?.idx);
+        if(Number.isInteger(idx))last=Math.max(last,idx);
+        mmThumbQueue.delete(path);
+      }
+      for(const path of mmThumbQueue.keys()){
+        upcoming.add(path);
+        if(upcoming.size===8)break;
+      }
+      // When cold decoding keeps up, a scroll may reveal just one card.
+      // Pass the following slots in the current sorted/filtered order.
+      if(last>=0&&state.mmView!=='list'){
+        for(const row of state.display.slice(last+1,last+9)){
+          if(upcoming.size>=8)break;
+          if(!state.coverCache.has(row.path)&&!mmMissingCovers.has(row.path))upcoming.add(row.path);
+        }
+      }
+      // A bridge read already yields to WebView2. Only yield an extra
+      // frame for a burst of synchronous memory hits, not after every I/O.
+      const start=performance.now();
+      await mmReadCovers(batch,mmRequiredCoverEdge(),[...upcoming]);
+      if(mmThumbQueue.size&&performance.now()-start<2)await new Promise(requestAnimationFrame);
     }
   }finally{mmThumbBusy=false;}
 }
 // Only near-viewport images get a src. A cached data URL is not a reason
 // to ask the browser to parse/decode every cover in the entire inventory.
 let mmThumbScope=null;
-function mmObserveThumbs(scope){
+function mmObserveThumbs(scope,mountedNear=false){
   for(const img of scope.querySelectorAll('img.ms-img[data-path],img.thumb[data-path]')){
-    img.loading='lazy';img.decoding='async';
+    // Source assignment is already limited to the observer window. A
+    // second browser lazy gate would defer decoding until after scrolling.
+    img.loading='eager';img.decoding='async';
     const path=img.dataset.path;
     if(!mmThumbNodes.has(path))mmThumbNodes.set(path,new Set());
     mmThumbNodes.get(path).add(img);
+    // A virtual card was just mounted by the overscan observer. Reuse its
+    // cached source now rather than waiting a frame for the second observer.
+    if(mountedNear&&state.coverCache.has(path)){
+      img.dataset.coverNear='true';
+      mmApplyThumb(path,state.coverCache.get(path),'ok');
+    }
     mmThumbObserver.observe(img.closest('.ms-card,tr[data-path]')||img);
   }
 }
@@ -1670,16 +1713,18 @@ function mmStartThumbs(scope){
       }
       edge??=mmRequiredCoverEdge();
       if(state.coverCache.has(path))mmApplyThumb(path,state.coverCache.get(path),'ok');
-      if(!mmMissingCovers.has(path)&&(!state.coverCache.has(path)||(mmCoverEdges.get(path)||0)<edge))mmThumbQueue.set(path,true);
+      if(!mmMissingCovers.has(path)&&(!state.coverCache.has(path)||(mmCoverEdges.get(path)||0)<edge))mmThumbQueue.set(path,e.target);
     }
     mmPumpThumbs();
-  },{rootMargin:'250px'});
+  // rootMargin alone is clipped by the inner scroller when the toolbar is
+  // pinned. Keep this band inside createCardWindow's 600px mount window.
+  },scope.id==='mmMasonry'?mmCardWindowMargin:{rootMargin:'250px',scrollMargin:'160px 0px'});
   mmObserveThumbs(scope);
 }
 async function loadThumbs(start){if(!start&&state.mmView==='list')mmStartThumbs($('#mmTable tbody'));}
 
 // ===== 全量封面预取 + 首次启动自动扫描 =====
-// 原管线只给视口附近（rootMargin 250px）的卡片加载封面，滚动离开还会把 src 去掉，
+// 原管线只给视口附近的卡片加载封面，滚动离开还会把 src 去掉，
 // 所以远一点的卡片永远是空的。这里在扫描完成后按批把【全部】模型的封面取回来放进缓存。
 let mmPrefetchToken = 0,mmPrefetchPaused=false;
 
@@ -1720,7 +1765,14 @@ async function mmPrefetchAllCovers(){
     if(token!==mmPrefetchToken)return {cancelled:true,done,total:todo.length};
     if(document.hidden||!$('#page-models.active')){mmPrefetchPaused=true;return {paused:true,done,total:todo.length};}
     const batch=todo.slice(i,i+size);
-    await mmReadCovers(batch,edge);
+    // Reserve the same single bridge lane as the visible queue. If an
+    // intersection arrives during this read, drain it before the next batch.
+    mmThumbBusy=true;
+    try{await mmReadCovers(batch,edge,todo.slice(i+size,i+size+8));}
+    finally{
+      mmThumbBusy=false;
+      if(mmThumbQueue.size)void mmPumpThumbs();
+    }
     done+=batch.length;
     if(done<todo.length)await new Promise(r=>setTimeout(r,plan.gap));
   }
@@ -2026,7 +2078,8 @@ function renderMasonry(rows) {
   // Overlap the first small bridge read with layout. Only the observer can
   // assign image sources, so a resize, filter or page change stays safe.
   if (!restore && rows.length && mmPlan().prefetch && !document.hidden && $('#page-models.active')) {
-    void mmReadCovers(rows.slice(0,4).map(row=>row.path),mmRequiredCoverEdge());
+    for(const row of rows.slice(0,4))mmThumbQueue.set(row.path,true);
+    void mmPumpThumbs();
   }
   let offset=0;
   const append=()=>{
@@ -2065,7 +2118,7 @@ async function loadMasonryThumbs(start){if(!start&&state.mmView!=='list')mmStart
 const mmWindowEnabled=window.CFT_VIRT_DISABLE!==true&&!/[?&]novirtual=1/.test(location.search);
 let mmCardWindow=null;
 const mmSlotRatios=new WeakMap();
-function mountModelCard(card){
+function mountModelCard(card,mountedNear=false){
   if(!card.hasAttribute('data-mm-deferred'))return;
   const i=Number(card.dataset.idx),row=state.display[i];
   if(!row||row.path!==card.dataset.path)return;
@@ -2074,7 +2127,7 @@ function mountModelCard(card){
   const ratio=mmSlotRatios.get(card);
   if(ratio)card.querySelector('.ms-img').style.aspectRatio=ratio;
   window.CFTModelManagement?.observeCards([card]);
-  mmObserveThumbs(card);
+  mmObserveThumbs(card,mountedNear);
 }
 function unmountModelCard(card){
   if(card.hasAttribute('data-mm-deferred')||card.contains(document.activeElement))return;
@@ -2095,10 +2148,10 @@ function createCardWindow(root){
     if(observer!==mmCardWindow||mmThumbScope!==root||!$('#page-models.active'))return;
     for(const entry of entries){
       if(entry.target.parentNode!==root)continue;
-      if(entry.isIntersecting)mountModelCard(entry.target);
+      if(entry.isIntersecting)mountModelCard(entry.target,true);
       else unmountModelCard(entry.target);
     }
-  },{rootMargin:'600px 0px',scrollMargin:'600px 0px'});
+  },mmCardWindowMargin);
 }
 $('#mmMasonry').addEventListener('focusin',e=>{
   const card=e.target.closest('.ms-card');
