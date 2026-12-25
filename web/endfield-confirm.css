@@ -44,4 +44,4 @@ html[data-endfield=true] body .settings-exit-dialog .settings-exit-base>:is(#set
 
 /* While pointing at another action, only that action gets the yellow ring.
    Keyboard focus indication returns when no button is hovered. */
-html[data-endfield=true] body .settings-exit-dialog:has(.ef-footer-action:hover) .settings-exit-base>:is(#settingsStay,#settingsDiscard,#settingsSaveLeave).ef-footer-action:focus-visible:not(:hover){outline:none}
+html[data-endfield=true] body .settings-exit-dialog:has(.ef-footer-action:hover) .settings-exit-base>:is(#settingsStay,#settingsDiscard,#settingsSaveLeave).ef-footer-action:focus-visible:not(:hover){outline:none!important}

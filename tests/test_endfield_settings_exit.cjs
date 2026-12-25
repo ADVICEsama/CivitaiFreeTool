@@ -44,19 +44,36 @@ const server=require('../scripts/preview_endfield_settings.cjs');
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    }
    await page.setViewportSize({width:1600,height:1000});
+   // 1A: check the outline transition itself, then inspect the settled ring.
+   // The previous button is still fading out when the next hover starts.
+   const settleRings=()=>page.locator('.settings-exit-base>button').evaluateAll(buttons=>
+    Promise.all(buttons.flatMap(b=>b.getAnimations())
+     .filter(a=>['outline-color','outline-offset'].includes(a.transitionProperty))
+     .map(a=>a.finished)));
    for(const id of ['settingsStay','settingsDiscard','settingsSaveLeave']){
     await page.locator('#'+id).hover();
+    const transitions=await page.locator('#'+id).evaluate(el=>{
+     const style=getComputedStyle(el);
+     return [style.transitionProperty,style.transitionDuration];
+    });
+    assert.deepEqual(transitions,['outline-color, outline-offset','0.12s, 0.12s']);
+    await settleRings();
     const ring=await page.locator('#'+id).evaluate(el=>{const s=getComputedStyle(el),r=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return{color:s.outlineColor,width:s.outlineWidth,offset:s.outlineOffset,style:s.outlineStyle,topRoom:r.top-b.top,leftRoom:r.left-b.left};});
     assert.equal(ring.color,'rgb(255, 239, 1)');assert.equal(ring.width,'2px');assert.equal(ring.offset,'2px');assert.equal(ring.style,'solid');assert(ring.topRoom>=4&&ring.leftRoom>=4);assert.equal(await page.locator('.settings-exit-base>button:not(:hover)').evaluateAll(nodes=>nodes.every(el=>getComputedStyle(el).outlineStyle==='none')),true);
    }
-   await page.locator('#settingsDiscard').hover();await page.screenshot({path:path.resolve('.test_tmp/endfield-settings-preview/settings-exit-hover-'+theme+'-v11.png')});
-   await page.mouse.move(0,0);await page.screenshot({path:path.resolve('.test_tmp/endfield-settings-preview/settings-exit-'+theme+'-v11.png')});
+   await page.locator('#settingsDiscard').hover();await settleRings();await page.screenshot({path:path.resolve('.test_tmp/endfield-settings-preview/settings-exit-hover-'+theme+'-v11.png')});
+   await page.mouse.move(0,0);await settleRings();await page.screenshot({path:path.resolve('.test_tmp/endfield-settings-preview/settings-exit-'+theme+'-v11.png')});
    await page.locator('#settingsStay').focus();await page.keyboard.press('Shift+Tab');assert.equal(await page.evaluate(()=>document.activeElement.id),'settingsSaveLeave');await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>document.activeElement.id),'settingsStay');
+   // Check mixed input: only the hovered button gets a ring, then keyboard focus returns.
+   await page.locator('#settingsDiscard').hover();await settleRings();
+   assert.equal(await page.locator('#settingsStay').evaluate(el=>getComputedStyle(el).outlineStyle),'none');
+   await page.mouse.move(0,0);await settleRings();
+   assert.equal(await page.locator('#settingsStay').evaluate(el=>getComputedStyle(el).outlineStyle),'solid');
    await page.locator('#settingsStay').click();await page.waitForFunction(()=>!document.querySelector('.settings-exit-mask')&&!document.querySelector('#efUnsavedNotice').hidden);
    assert(await page.evaluate(()=>settingsHaveChanges()));
    console.log('PASS '+theme+' 亮色深灰/暗色浅灰次要按钮，胶囊1:1及投影不变，左右等高线等高铺满、三枚文字精确居中、悬停外圈黄色且不被裁切');
   }
-  await open();await page.keyboard.press('Escape');assert.equal(await page.locator('.settings-exit-mask').count(),0);assert(await page.evaluate(()=>settingsHaveChanges()));
+  await open();await page.keyboard.press('Escape');await page.locator('.settings-exit-mask').waitFor({state:'detached'});await page.locator('#efUnsavedNotice').waitFor({state:'visible'});assert(await page.evaluate(()=>settingsHaveChanges()));
   await open();await page.locator('#settingsDiscard').click();await page.waitForFunction(()=>!document.querySelector('.settings-exit-mask')&&document.querySelector('.nav-tab.active').dataset.page==='workflow');
   await page.locator('.nav-tab[data-page=settings]').click();await pending();await open();await page.locator('#settingsSaveLeave').click();await page.waitForFunction(()=>!document.querySelector('.settings-exit-mask')&&document.querySelector('.nav-tab.active').dataset.page==='workflow');
   assert.equal(await page.locator('#efUnsavedNotice').getAttribute('hidden'),'');

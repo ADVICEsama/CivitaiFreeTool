@@ -111,7 +111,13 @@ async function requestSettingsLeave(proceed){
   document.body.appendChild(mask);
   window.dispatchEvent(new Event('cft:settings-exit'));
   const dialog=mask.querySelector('[role=dialog]');let busy=false;
-  const finish=()=>{if(window.CFTModalMotion)CFTModalMotion.remove(mask);else mask.remove();settingsExitPending=false;window.dispatchEvent(new Event('cft:settings-exit'));if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});};
+  const finish=()=>{
+    const removed=window.CFTModalMotion ? CFTModalMotion.remove(mask) : mask.remove();
+    settingsExitPending=false;
+    // The unsaved reminder checks for the mask, which stays mounted during its exit.
+    Promise.resolve(removed).then(()=>window.dispatchEvent(new Event('cft:settings-exit')));
+    if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});
+  };
   const leave=async save=>{busy=true;dialog.setAttribute('aria-busy','true');mask.querySelectorAll('button').forEach(b=>b.disabled=true);try{if(save){if(!await saveSettings())throw Error('save');}else{state.cfg=await api.call('get_config');buildSettingsForm();document.documentElement.dataset.theme=state.cfg.theme||'dark_endfield';applyZoom(state.cfg.ui_zoom||100);applyUiAppearance();}await api.call('set_settings_dirty',false);finish();proceed();}catch(_){busy=false;dialog.setAttribute('aria-busy','false');mask.querySelectorAll('button').forEach(b=>b.disabled=false);mask.querySelector('#settingsExitError').textContent='设置未能保存或恢复，仍留在设置页，请重试。';mask.querySelector('#settingsSaveLeave').focus();}};
   mask.querySelector('#settingsStay').onclick=finish;mask.querySelector('#settingsDiscard').onclick=()=>leave(false);mask.querySelector('#settingsSaveLeave').onclick=()=>leave(true);mask.querySelector('#settingsStay').focus();
   mask.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(!busy)finish();return;}if(e.key==='Tab'){const buttons=[...mask.querySelectorAll('button:not(:disabled)')];if(!buttons.length){e.preventDefault();dialog.focus();return;}const first=buttons[0],last=buttons.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}});
