@@ -1501,8 +1501,34 @@ class Api:
             zoom = float(self.cfg.get("ui_zoom") or 100) / 100
             edge = min(1280, max(320, math.ceil(width * zoom / 64) * 64))
             favorites = set(self.cfg.get("model_favorites") or [])
-            first = heapq.nsmallest(8, state["rows"],
+            # The requested thumbnail edge and the number of visible grid
+            # cells are separate settings. Match the actual startup view.
+            cell = self.cfg.get("model_grid_size", 220) if self.cfg.get("default_view") == "grid" else width
+            dense = (self.cfg.get("performance_profile") == "extreme" and edge <= 512
+                     and (os.cpu_count() or 2) >= 12 and cell <= 180)
+            first = heapq.nsmallest(128 if dense else 8, state["rows"],
                                     key=lambda r: (r["path"] not in favorites, r["name"].casefold()))
+            if dense:
+                # Maintain a rolling head start, not a sequence of barriers
+                # on the largest image in each group. Never enqueue all rows.
+                from concurrent.futures import FIRST_COMPLETED, wait
+                self._ensure_gallery_pool()
+                active = set()
+                for row in first:
+                    if len(active) >= 4:
+                        _, active = wait(active, return_when=FIRST_COMPLETED)
+                    if getattr(self, "_initial_inventory", None) is not state:
+                        break
+                    if not row.get("has_cover"):
+                        continue
+                    path = row["path"]
+                    try:
+                        cover = _cover_for(path)
+                        if cover:
+                            active.add(self._queue_gallery_thumb(path, cover, edge))
+                    except OSError:
+                        continue
+                return
             for i in range(0, len(first), 2):
                 if getattr(self, "_initial_inventory", None) is not state:
                     break
@@ -2995,7 +3021,8 @@ class Api:
                 if cores >= 8 and profile in ("high", "extreme"):
                     workers = min(10, cores - 6) if profile == "extreme" and cores >= 12 else 4
                 self._cover_lookahead = min(8, workers + 2) if workers > 2 else 0
-                self._cover_prefetch_workers = max(1, workers - 1)
+                # Number of outstanding jobs, not additional threads.
+                self._cover_prefetch_limit = workers + workers // 2 if workers >= 6 else workers - 1
                 self._cover_pending = {}
                 self._cover_pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="cft-gallery")
 
@@ -3034,12 +3061,12 @@ class Api:
             if path not in available:
                 urls[path] = None
                 continue
-            while len(running) >= self._cover_prefetch_workers:
+            while len(running) >= self._cover_prefetch_limit:
                 collect()
-            # Don't hold ready pictures hostage to an outlier. The next
-            # request picks up unfinished futures or their atomic disk hits.
-            if urls and (len(urls) >= 16 or time.monotonic() >= deadline):
-                return urls
+                # Deliver completed work while a small bounded look-ahead
+                # remains in flight, so bridge round trips don't idle the pool.
+                if urls and (len(urls) >= 12 or time.monotonic() >= deadline):
+                    return urls
             urls[path] = None
             try:
                 cover = _cover_for(path)

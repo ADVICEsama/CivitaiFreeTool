@@ -105,6 +105,70 @@ class DesktopPipelineTests(unittest.TestCase):
             api._prime_startup_covers(snap, event)
             fetch.assert_called_once_with(['9', '0'], 320)
 
+    @patch('webui.os.cpu_count', return_value=16)
+    def test_dense_startup_uses_grid_setting_and_releases_on_handoff(self, _):
+        from concurrent.futures import Future
+        api = self.client
+        api.cfg.update(performance_profile='extreme', model_grid_size=100,
+                       default_view='grid', masonry_card_width=240, model_favorites=['25'])
+        snap = api.mm_scan_state = api._initial_inventory = dict(running=False, rows=[
+            dict(path=str(i), name=str(i), has_cover=i != 0) for i in range(200)])
+        scanned = threading.Event()
+        scanned.set()
+        full = threading.Event()
+        jobs = {}
+
+        def queue(path, cover, edge):
+            jobs[path] = Future()
+            if len(jobs) == 4:
+                full.set()
+            return jobs[path]
+
+        with patch('webui._cover_for', side_effect=lambda p: p), \
+                patch.object(api, '_queue_gallery_thumb', side_effect=queue):
+            worker = threading.Thread(target=api._prime_startup_covers, args=(snap, scanned), daemon=True)
+            worker.start()
+            try:
+                self.assertTrue(full.wait(3))
+                self.assertEqual(list(jobs), ['25', '1', '10', '100'])
+                self.assertTrue(api.scan_models(initial=True)['reused'])
+            finally:
+                api._initial_inventory = None
+                for job in list(jobs.values()):
+                    job.set_result('done')
+                worker.join(3)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(len(jobs), 4)
+
+    @patch('webui.os.cpu_count', return_value=16)
+    def test_large_grid_cells_keep_small_warmup(self, _):
+        api = self.client
+        api.cfg.update(performance_profile='extreme', model_grid_size=320,
+                       default_view='grid', masonry_card_width=140)
+        snap = api._initial_inventory = dict(rows=[
+            dict(path=str(i), name=str(i), has_cover=True) for i in range(100)])
+        done = threading.Event()
+        done.set()
+        with patch.object(api, 'get_covers') as fetch:
+            api._prime_startup_covers(snap, done)
+            self.assertEqual([len(c.args[0]) for c in fetch.call_args_list], [2, 2, 2, 2])
+
+    @patch('webui.os.cpu_count', return_value=16)
+    def test_warm_hits_do_not_require_multiple_bridge_round_trips(self, _):
+        api = self.client
+        api.cfg['performance_profile'] = 'extreme'
+        paths = [str(self.root/f'{i}.safetensors') for i in range(70)]
+        api.mm_scan_state['rows'] = [dict(path=p, has_cover=True) for p in paths]
+        cover = self.root/'shared.png'
+        Image.new('RGB', (48, 48), 'blue').save(cover)
+        with patch('webui._cover_for', return_value=str(cover)):
+            first = api.warm_gallery(paths[:1], 320)
+            with patch.object(api, '_queue_gallery_thumb', side_effect=AssertionError('redundant decode')):
+                hits = api.warm_gallery(paths, 320)
+            self.assertEqual(list(hits), paths[:64])
+            self.assertEqual(set(hits.values()), {first[paths[0]]})
+            self.assertTrue(first[paths[0]])
+
     def test_batch_matches_serial_resize_and_disk_hits_skip_pillow(self):
         paths = []
         for ext in ['png', 'jpg']:

@@ -81,6 +81,29 @@ const server=require('../scripts/preview_endfield_settings.cjs');
    window.cardsBefore=[...document.querySelector('#mmMasonry').children];
   });
   await visible();
+  // The two request lanes share one ordering, without changing the
+  // queue itself. A reversal must not keep prefetching toward the bottom.
+  await page.evaluate(()=>mmSetView('grid'));
+  await visible();
+  const directions=await page.evaluate(()=>{
+    const vp=document.getElementById('mmMasonryViewport');
+    const saved=mmThumbQueue;
+    const order=()=>[...mmPriorityThumbs(mmGridDirection())].map(pair=>pair[0]);
+    try{
+      mmThumbQueue=new Map([8,2,20].map(i=>[i,{dataset:{idx:String(i)}}]));
+      const start=vp.scrollTop;
+      const move=y=>{vp.scrollTop=y;vp.dispatchEvent(new Event('scroll'));};
+      move(0);
+      move(start+100);
+      const down=order();
+      move(start);
+      return [down,order(),[...mmThumbQueue.keys()]];
+    }finally{mmThumbQueue=saved;}
+  });
+  assert.deepEqual(directions,[[20,8,2],[2,8,20],[8,2,20]]);
+  await page.waitForFunction(()=>mmGridDirection()===0);
+  await page.evaluate(()=>mmSetView('masonry'));
+  await visible();
   for(const view of ['grid','masonry','grid','masonry']){
    const change=await page.evaluate(view=>{
     const t=performance.now();mmSetView(view);

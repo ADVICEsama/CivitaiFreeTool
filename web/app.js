@@ -1633,6 +1633,29 @@ async function mmReadCovers(paths,edge,next=[]){
   }
   await Promise.all(waiting);
 }
+// For a moving grid, prefer the edge entering the viewport. FIFO favors
+// cards about to leave, so a fast sweep can remain blank despite busy workers.
+let mmTravel=0,mmTravelUntil=0;
+for(const host of [$('#mmMasonryViewport'),$('.content')]){
+  if(!host)continue;
+  let last=0;
+  host.addEventListener('scroll',()=>{
+    const top=host.scrollTop;
+    if(top!==last&&state.mmView==='grid'&&$('#page-models.active')){
+      mmTravel=Math.sign(top-last);
+      mmTravelUntil=performance.now()+180;
+    }
+    last=top;
+  },{passive:true});
+}
+function mmGridDirection(){
+  return state.mmView==='grid'&&performance.now()<mmTravelUntil?mmTravel:0;
+}
+function mmPriorityThumbs(direction){
+  if(!direction)return mmThumbQueue;
+  const index=entry=>Number(entry[1]?.dataset?.idx??-1);
+  return [...mmThumbQueue].sort((a,b)=>direction*(index(b)-index(a)));
+}
 async function mmPumpThumbs(){
   if(mmThumbBusy)return;
   mmThumbBusy=true;
@@ -1644,7 +1667,8 @@ async function mmPumpThumbs(){
       // Prefer cards already in the paint window to speculative rows.
       // The visibility observer supplies this flag without a forced layout.
       const near=[],ahead=[];
-      for(const [path,card] of mmThumbQueue){
+      const direction=mmGridDirection(),candidates=mmPriorityThumbs(direction);
+      for(const [path,card] of candidates){
         (card?.dataset?.modelVisible==='false'?ahead:near).push(path);
         if(near.length===4)break;
       }
@@ -1653,17 +1677,19 @@ async function mmPumpThumbs(){
       let last=-1;
       for(const path of batch){
         const idx=Number(mmThumbQueue.get(path)?.dataset?.idx);
-        if(Number.isInteger(idx))last=Math.max(last,idx);
+        if(Number.isInteger(idx))last=last>=0&&direction<0?Math.min(last,idx):Math.max(last,idx);
         mmThumbQueue.delete(path);
       }
-      for(const path of mmThumbQueue.keys()){
+      for(const [path] of candidates){
+        if(!mmThumbQueue.has(path))continue;
         upcoming.add(path);
         if(upcoming.size===8)break;
       }
       // When cold decoding keeps up, a scroll may reveal just one card.
       // Pass the following slots in the current sorted/filtered order.
       if(last>=0&&state.mmView!=='list'){
-        for(const row of state.display.slice(last+1,last+9)){
+        const next=direction<0?state.display.slice(Math.max(0,last-8),last).reverse():state.display.slice(last+1,last+9);
+        for(const row of next){
           if(upcoming.size>=8)break;
           if(!state.coverCache.has(row.path)&&!mmMissingCovers.has(row.path))upcoming.add(row.path);
         }
@@ -1760,9 +1786,16 @@ async function mmWarmLocalGallery(todo,edge,token){
     // Re-evaluate priority every delivery. A scrollbar jump or a reversal
     // must not wait behind the entire prefix of the library.
     const batch=new Set();
-    for(const [path,card] of mmThumbQueue){
+    const candidates=mmPriorityThumbs(mmGridDirection());
+    for(const [path,card] of candidates){
       if(card?.dataset?.modelVisible!=='false'&&remaining.has(path))batch.add(path);
       if(batch.size>=32)break;
+    }
+    if(candidates!==mmThumbQueue){
+      for(const [path] of candidates){
+        if(remaining.has(path))batch.add(path);
+        if(batch.size>=56)break;
+      }
     }
     for(const path of remaining){
       if((mmCoverEdges.get(path)||0)>=edge){remaining.delete(path);continue;}

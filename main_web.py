@@ -693,7 +693,15 @@ def main():
             platform.system()
         import webui
         _startup_log("imports ok")
-        return webui.Api()
+        api = webui.Api()
+        if posix_compat.IS_WINDOWS:
+            # Local discovery needs neither WinForms nor the WebView. Keep
+            # the foreground thread free to finish setting up the window.
+            try:
+                api._start_initial_inventory()
+            except Exception as exc:
+                _startup_log("initial inventory unavailable: " + type(exc).__name__)
+        return api
 
     BASE_DIR = _app_dir()
     INDEX = os.path.join(BASE_DIR, "web", "index.html")
@@ -797,11 +805,6 @@ def main():
     else:
         start_kwargs["gui"] = "edgechromium"
         _configure_local_webview(window)
-        # Wait until the native form exists so that directory discovery and
-        # Pillow imports don't compete with CLR/WinForms initialization. The
-        # WebView2 environment and page still initialize while the scan runs.
-        if hasattr(window.events, 'before_show'):
-            window.events.before_show += api._start_initial_inventory
         # 避免页面和 Canvas2D 首次绘制时等待图形管线编译。
         # 不关闭 GPU 合成；完整软件模式仍只由设置或用户环境变量启用。
         disable_gpu = bool(api.cfg.get("webview_disable_gpu")) or os.environ.get("CFT_WV_DISABLE_GPU") == "1"
