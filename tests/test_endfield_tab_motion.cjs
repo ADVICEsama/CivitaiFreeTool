@@ -32,6 +32,10 @@ const server = require('../scripts/preview_endfield_settings.cjs');
         const sample=[];
         for(const time of [0,65,129]){animation.currentTime=time;await new Promise(requestAnimationFrame);const m=new DOMMatrix(getComputedStyle(layer).transform);sample.push({x:m.e,y:m.f});}
         const result={duration:animation.effect.getTiming().duration,sample,iconDelta:icon.getBoundingClientRect().x-before.icon,labelDelta:label.getBoundingClientRect().x-before.label,tabAnimations:tab.getAnimations().length,contentMotion:[...document.querySelectorAll('#settings-advanced .setting-row')].some(el=>el.getAnimations().length>0),frame:getComputedStyle(layer,'::before').inset,texture:getComputedStyle(layer,'::before').backgroundImage};
+        result.square = [tab,layer].every(el => [null,'::before'].every(pseudo => {
+          const style=getComputedStyle(el,pseudo);
+          return style.clipPath==='none' && style.borderRadius==='0px';
+        }));
         animation.finish();await animation.finished;return result;
       });
       console.log('MOTION',theme,JSON.stringify(motion));assert.equal(motion.duration,130);
@@ -40,12 +44,13 @@ const server = require('../scripts/preview_endfield_settings.cjs');
       assert(Math.abs(motion.iconDelta)<=1&&Math.abs(motion.labelDelta)<=1);
       assert.equal(motion.tabAnimations,0);
       assert(motion.contentMotion);
+      assert(motion.square, 'Selected tab and sliding frame must keep square corners');
       assert.equal(motion.frame,'2px');assert.match(motion.texture,/terrain-contours/);
       assert((await aligned()).error<1);
       const nav=await page.locator('.settings-nav').evaluate(el=>({display:getComputedStyle(el).display,columns:getComputedStyle(el).gridTemplateColumns.split(' ').length}));
       assert.equal(nav.display,'grid');assert.equal(nav.columns,await page.evaluate(()=>SETTINGS_CATEGORIES.length));
       assert.equal(await page.locator('.settings-tab>span').first().evaluate(el=>getComputedStyle(el).position),'static');
-      ok(`${theme} 黄块130ms水平平移，原图标文字布局不动、2px剪角和内容动画保留`);
+      ok(`${theme} 黄块130ms水平平移，原图标文字布局不动、2px直角边框和内容动画保留`);
     }
     await page.locator('#settingsSearch').fill('代理');
     await page.waitForFunction(()=>document.querySelector('.ef-settings-selection').hidden);
