@@ -127,8 +127,11 @@
    const button=start.button;
    const glyph=button.querySelector(':scope>.ef-action-circle,:scope>svg:not(.ef-model-menu-caret)');
    if(!glyph?.animate||!canAnimate(button))return;
-   const a=glyph.animate([{}, {scale:'.88',opacity:.75,offset:.3}, {}],
-     {duration:160,easing:'cubic-bezier(.2,.7,.3,1)'});
+   // Ease each leg, not the clock: the dip must land at 48 ms even on a
+   // quick tap. The outer frames inherit the current hover/focus state.
+   const easing=getComputedStyle(root).getPropertyValue('--ef-button-ease').trim()||'ease-out';
+   const a=glyph.animate([{easing},{scale:'.88',opacity:.75,offset:.3,easing},{}],
+     {duration:160});
    a.id='cft-button-tap';
    pulses.set(button,a);
    // A business action may disable the button synchronously or while it runs.
