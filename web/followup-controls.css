@@ -1,6 +1,22 @@
 /* Follow-up: aligned chrome and compact controls. */
 html[data-endfield=true] #page-settings>.card>.title-row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding-right:0;overflow:visible}
-html[data-endfield=true] #page-settings #openLogs{position:relative;inset:auto;margin:0 0 0 auto!important;transform:none;flex:0 1 170px;max-width:48%;min-width:100px;height:30px;min-height:30px;white-space:nowrap}
+html[data-endfield=true] #page-settings #openLogs{position:relative;inset:auto;margin:0;transform:none;flex:0 1 170px;max-width:48%;min-width:100px;height:34px;min-height:34px;font-size:12px;white-space:nowrap}
+/* One settings header. Keep the log action on the right when language wraps. */
+html[data-endfield=true] #page-settings .page-title{margin-right:auto}
+html[data-endfield=true] #page-settings #settingsLanguagePicker{padding:0;order:0;align-self:center;flex-wrap:nowrap}
+html[data-endfield=true] #settingsLanguagePicker>span{white-space:nowrap}
+html[data-endfield=true] #settingsLanguagePicker .cft-language-control{width:260px}
+html[data-endfield=true] #settingsLanguagePicker .ef-select-trigger{
+  width:100%;min-height:34px;padding:6px 14px;font-size:13px;gap:8px;
+}
+@container settingsPage (width < 690px){
+  html[data-endfield=true] #page-settings>.card>.title-row{flex-wrap:wrap;row-gap:8px}
+  html[data-endfield=true] #page-settings #settingsLanguagePicker{order:1;width:100%;flex-wrap:wrap;gap:8px}
+}
+@container settingsPage (width < 370px){
+  html[data-endfield=true] #page-settings #settingsLanguagePicker{justify-content:flex-start}
+  html[data-endfield=true] #settingsLanguagePicker .cft-language-control{width:100%}
+}
 html[data-endfield=true] #page-settings #openLogs .ef-action-caption{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 html[data-endfield=true] #obMask .ob-actions{width:100%!important;display:flex;align-items:center;justify-content:center!important;gap:22px;flex-wrap:wrap}
 html[data-endfield=true] #obMask .ob-actions>.btn{flex:0 1 200px;width:200px;min-width:0;max-width:100%;margin:0}
@@ -27,7 +43,7 @@ html[data-endfield=true] body.external-model-detail-open .ef-model-detail-close 
 
 /* Reserve the native caption controls, rather than allowing the settings action under them. */
 html[data-endfield=true]:not([data-window-buttons]) #page-settings[data-compact-caption]>.card>.title-row,
-html[data-endfield=true][data-window-buttons=true] #page-settings>.card>.title-row{padding-right:0!important;min-height:34px}
+html[data-endfield=true][data-window-buttons=true] #page-settings>.card>.title-row{padding-right:0!important;min-height:34px;margin-top:32px}
 html[data-endfield=true] body #mmMasonry[data-model-view=grid]>.ms-card{overflow:visible!important;contain:none!important;content-visibility:visible!important;contain-intrinsic-size:none!important;isolation:isolate}
 html[data-endfield=true] body #mmMasonry[data-model-view=grid]{padding:22px 22px 34px!important;gap:26px}
 html[data-endfield=true] body :is(#mmMasonry,.model-card-gallery) .ms-card.checked>.ms-img-wrap{box-shadow:0 0 18px 4px #ffd746b0,0 0 38px 8px #ffdc4450!important}
@@ -56,10 +72,10 @@ html[data-endfield=true] body #mmMasonry .ms-card.checked .ms-info :is(.ms-name,
 
 /* Header and category rail are separate rows; variable-width tabs must never
    share an absolutely positioned layer with the log action. */
-html[data-endfield=true] body #page-settings>.card>.title-row{position:relative!important;inset:auto!important;display:flex;min-height:48px;flex:none;padding:0!important;pointer-events:auto}
+html[data-endfield=true] body #page-settings>.card>.title-row{position:relative!important;inset:auto!important;display:flex;min-height:48px;flex:none;padding:0!important;pointer-events:auto;border-bottom:0;margin-bottom:6px}
 html[data-endfield=true][data-window-buttons=true] body #page-settings>.card>.title-row{padding-right:0!important}
 html[data-endfield=true] body #page-settings #settingsForm .settings-nav{margin-left:0!important;margin-right:0!important}
-html[data-endfield=true] body #page-settings #openLogs{position:relative!important;inset:auto!important;margin-left:auto!important;flex:0 0 auto;width:auto;max-width:48%}
+html[data-endfield=true] body #page-settings #openLogs{position:relative!important;inset:auto!important;margin-left:0!important;flex:0 0 auto;width:auto;max-width:48%}
 /* Update selection and external detail dialogs share the Endfield visual hierarchy. */
 .ef-update-selection{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:10px 0 14px}.ef-update-selection .btn{min-width:126px}
 html[data-endfield=true] #updTable .upd-info:hover .upd-nm{color:inherit}

@@ -9,17 +9,26 @@ html[data-endfield=true] #settingsForm{display:flex;flex-direction:column;flex:1
 html[data-endfield=true] #settingsForm .settings-workspace{display:contents}
 /* Keep the original theme-aware category layout; only the active yellow
    instrument block uses the reference treatment. */
-html[data-endfield=true] #settingsForm .settings-nav{order:-2;position:relative;display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:0;flex:none;align-self:stretch;background:repeating-linear-gradient(130deg,transparent 0 3px,color-mix(in srgb,var(--text) 4%,transparent) 3px 4px);border-bottom:1px solid var(--border);margin:0 0 12px;isolation:isolate}
+html[data-endfield=true] #settingsForm .settings-nav{order:-2;position:relative;display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:0;flex:none;align-self:stretch;background:repeating-linear-gradient(130deg,transparent 0 3px,color-mix(in srgb,var(--text) 4%,transparent) 3px 4px);margin:0 0 12px;isolation:isolate;
+  --rail-edge:color-mix(in srgb,var(--text) 28%,transparent);
+  box-shadow:inset 0 0 0 1px var(--rail-edge);
+}
 html[data-endfield=true] #settingsForm .settings-tab{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:7px;min-height:77px;padding:9px 3px;position:relative;isolation:isolate;z-index:1;font-size:11px;color:var(--text-dim);border:0!important}
 html[data-endfield=true] #settingsForm .settings-tab .ic{width:26px;height:26px;stroke-width:2.3;color:inherit}
 html[data-endfield=true] #settingsForm .settings-tab.active{--ef-tab-cut:10px;background:#111713;color:#171c16;clip-path:polygon(10px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 10px);box-shadow:none}
-/* The black outside polygon and inset yellow polygon form a real, clear 2px
-   frame along every side, including the upper-left and lower-right cuts. */
-html[data-endfield=true] #settingsForm .settings-tab.active:before{content:'';position:absolute;inset:2px;z-index:-1;background:var(--ef-yellow) url('terrain-contours.svg') 25% 40%/600px;clip-path:polygon(8px 0,100% 0,100% calc(100% - 4px),calc(100% - 4px) 100%,0 100%,0 8px);pointer-events:none}
+/* Both the static tab and the moving plate have the same inset. The
+   diagonal edges need a smaller cut difference to keep their 2px weight. */
+html[data-endfield=true] #settingsForm .settings-tab.active:before,
+html[data-endfield=true] #settingsForm .ef-settings-selection:before{
+  content:'';position:absolute;inset:2px;pointer-events:none;
+  background:repeating-linear-gradient(130deg,rgb(255 238 0 / 62%) 0 7px,rgb(186 159 0 / 52%) 7px 9px),
+             var(--ef-yellow) url('terrain-contours.svg') 25% 40%/600px;
+  clip-path:polygon(9px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 9px);
+}
+html[data-endfield=true] #settingsForm .settings-tab.active:before{z-index:-1}
 /* One independently moving background. Labels and glyphs stay on their tabs. */
 .ef-settings-selection{display:none}
 html[data-endfield=true] #settingsForm .ef-settings-selection{display:block;position:absolute;left:0;top:0;z-index:0;pointer-events:none;background:#111713;clip-path:polygon(10px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 10px);will-change:transform}
-html[data-endfield=true] #settingsForm .ef-settings-selection:before{content:'';position:absolute;inset:2px;background:var(--ef-yellow) url('terrain-contours.svg') 25% 40%/600px;clip-path:polygon(8px 0,100% 0,100% calc(100% - 4px),calc(100% - 4px) 100%,0 100%,0 8px)}
 html[data-endfield=true] #settingsForm .ef-settings-selection[hidden]{display:none}
 html[data-endfield=true] #settingsForm .settings-nav.ef-selection-ready .settings-tab.active{background:transparent}
 /* Invert against the moving yellow plate, not the tab's destination. */
@@ -31,8 +40,19 @@ html[data-endfield=true] #settingsForm .settings-tab.active:after{display:none}
 html[data-endfield=true] #settingsForm .settings-tab:hover:not(.active,:disabled,[aria-disabled=true]){background:color-mix(in srgb,var(--text) 9%,transparent);color:var(--text)}
 html[data-endfield=true] #settingsForm .settings-tab:focus-visible{outline:0}
 html[data-endfield=true] #settingsForm .settings-tab:focus-visible:after{content:'';display:block;position:absolute;inset:9px;width:auto;background:none;border:1px solid currentColor;pointer-events:none}
-html[data-endfield=true] #settingsForm .settings-search{order:-1;margin:0 0 12px;gap:12px;flex:none}
-html[data-endfield=true] #settingsSearch{height:32px;background:transparent;border:0;border-bottom:1px solid var(--border);font-size:12px}
+html[data-endfield=true] #settingsForm .settings-search{order:-1;margin:0 0 12px;gap:12px;flex:none;position:relative}
+html[data-endfield=true] #settingsForm .settings-search label{
+  position:absolute;inset:0 auto 0 0;width:38px;display:grid;place-items:center;cursor:text;
+}
+html[data-endfield=true] #settingsSearchCount:empty{display:none}
+/* Keep the same vertical padding budget, shifting only the single-line ink. */
+html[data-endfield=true] #settingsForm input.input:is([type=text],[type=password],[type=search]){
+  --field-baseline:.075em;
+  padding-block:calc(9px + var(--field-baseline)) calc(9px - var(--field-baseline));
+}
+html[data-endfield=true] #settingsForm #settingsSearch{
+  --field-baseline:.12em;height:38px;padding-left:38px;border:1px solid var(--border);
+}
 html[data-endfield=true] #settingsForm .settings-panels{min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--text-dim) transparent;padding:0 16px 20px 0;overscroll-behavior:contain}
 html[data-endfield=true] #settingsForm .settings-category header{margin:12px 0 16px;border-bottom:1px solid var(--text-dim);padding-bottom:9px}
 html[data-endfield=true] #settingsForm .settings-category header h3{font-size:19px;color:var(--ef-yellow);border-left:5px solid var(--ef-yellow);padding-left:9px;margin:0 0 5px}
@@ -45,6 +65,20 @@ html[data-endfield=true] #settingsForm .setting-row:hover{border-color:color-mix
 html[data-endfield=true] #settingsForm .setting-copy label{font-size:17px;font-weight:500;margin-bottom:3px}
 html[data-endfield=true] #settingsForm .setting-copy p{font-size:11px;line-height:1.65;margin:0;max-width:680px}
 html[data-endfield=true] #settingsForm .setting-control{width:100%;text-align:right}
+/* Reveal is part of the field, not a separate confirm action. */
+html[data-endfield=true] #settingsForm .pwd-wrap{gap:0;align-items:stretch}
+html[data-endfield=true] #settingsForm .pwd-wrap .input{min-width:0;padding-right:12px}
+html[data-endfield=true] #settingsForm .pwd-wrap input::-ms-reveal{display:none}
+html[data-endfield=true] #settingsForm .pwd-eye{
+  flex:none;min-width:60px;min-height:0;padding:.32em 12px 0;justify-content:center;
+  border:1px solid var(--border);border-left:0;border-radius:0!important;
+  background:color-mix(in srgb,var(--surface) 75%,transparent);
+  font-size:12px;line-height:1.25;opacity:1;box-shadow:none;
+}
+html[data-endfield=true] #settingsForm .pwd-eye:is(:hover,:focus-visible):not(:disabled){
+  background:color-mix(in srgb,var(--ef-yellow) 18%,var(--surface));
+  outline:2px solid var(--ef-yellow);outline-offset:-3px;
+}
 html body #settingsForm #settings-translation [data-setting-key="deepseek_prompt"] {
   grid-template-columns:minmax(0,1fr); gap:9px;
 }
@@ -157,7 +191,8 @@ html[data-endfield=true] .nav-tab.active{animation:ef-navigation-arrive 180ms cu
 /* Clear engineering strips; only the lower half of the expanded capsule has a backplate. */
 html[data-endfield=true] #settingsForm .setting-row{border-color:color-mix(in srgb,var(--text) 32%,transparent);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--text) 10%,transparent),0 1px 0 color-mix(in srgb,var(--bg) 40%,transparent)}
 html[data-endfield=true] #settingsForm .settings-category>header{border-bottom:2px solid color-mix(in srgb,var(--text) 55%,transparent)}
-html[data-endfield=true] #settingsForm .settings-tab+.settings-tab:not(.active){border-left:1px solid color-mix(in srgb,var(--text) 22%,transparent)!important}
+/* Draw cell dividers inside each tile, also when the rail wraps to 2/5 columns. */
+html[data-endfield=true] #settingsForm .settings-tab:not(.active){box-shadow:inset -1px -1px var(--rail-edge)}
 html[data-endfield=true] #settingsActions>.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;line-height:1.25}
 html[data-endfield=true] #settingsActions>.btn>.ic{display:block;align-self:center;vertical-align:initial;margin:0;transform:translateY(1px)}
 html[data-endfield=true] #settingsActions .settings-action-label{display:block;line-height:1.25}
