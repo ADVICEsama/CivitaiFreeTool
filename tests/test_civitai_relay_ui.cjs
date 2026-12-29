@@ -28,6 +28,32 @@ const server = require('../scripts/preview_endfield_settings.cjs');
       assert.equal(await p.evaluate(()=>hasModelRelay()),false);
       if (process.env.CFT_RELAY_SHOTS)
         await p.screenshot({path:path.join(process.env.CFT_RELAY_SHOTS,name+'.png')});
+      const guide = p.locator('#btnRelayGuide');
+      await guide.scrollIntoViewIfNeeded();
+      const [g,apiButton] = await Promise.all([guide.boundingBox(),p.locator('#btnTestApi').boundingBox()]);
+      assert.ok(g && apiButton && g.x+g.width<=apiButton.x+1 && Math.abs(g.y-apiButton.y)<3,
+        JSON.stringify({g,apiButton}));
+      assert.equal(await guide.locator('.ef-action-circle').count(),1);
+      await p.evaluate(()=>{
+        const orig = api.call;
+        window.guideCalls = [];
+        api.call = (name,...args)=>{
+          if (name!=='open_url') return orig(name,...args);
+          window.guideCalls.push(args);
+          return new Promise(resolve=>{window.guideResolve=resolve;});
+        };
+      });
+      await guide.focus();
+      await p.keyboard.press('Enter');
+      assert.ok(await guide.isDisabled());
+      assert.deepEqual(await p.evaluate(()=>window.guideCalls),[
+        ['https://github.com/ADVICEsama/CivitaiFreeTool/blob/main/worker/README.md']]);
+      await p.evaluate(()=>guideResolve(false));
+      await p.waitForFunction(()=>!document.querySelector('#btnRelayGuide').disabled &&
+        document.getElementById('toast')?.textContent.includes('无法打开部署教程'));
+      await guide.click();
+      await p.evaluate(()=>guideResolve(true));
+      assert.ok(await guide.isEnabled());
       await field('enabled').evaluate(el=>el.click());
       await field('url').fill('http://relay.example.com');
       await p.evaluate(()=>saveSettings());
@@ -41,6 +67,7 @@ const server = require('../scripts/preview_endfield_settings.cjs');
         id=>document.getElementById('page-'+id).classList.contains('api-key-locked'))]),[true,false,false,false,true,true]);
       await p.evaluate(()=>CFTI18n.apply('en'));
       assert.match(await p.locator('#setting-relay_key-help').textContent(),/Worker/);
+      assert.equal((await guide.innerText()).trim(),'Setup guide');
       assert.deepEqual(errors,[]);
       await p.close();
       console.log('PASS',name,width,height,zoom);

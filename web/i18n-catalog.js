@@ -1,6 +1,9 @@
 /* UI strings only. Never translate user/model data. */
 window.CFTLocales={
   "zh-CN": {
+    "relay.guide": "部署教程",
+    "relay.guideTitle": "在浏览器中打开 Cloudflare Worker 自建中转部署教程",
+    "relay.guideError": "无法打开部署教程，请检查默认浏览器后重试",
     "relay.relay_enabled": "自建下载中转",
     "relay.relay_enabled.help": "仅用于 Civitai 模型解析和 .safetensors 下载。关闭后使用原线路。",
     "relay.relay_url": "中转地址",
@@ -174,6 +177,9 @@ window.CFTLocales={
     "models.dedupe.running": "正在检查选中的模型…"
   },
   "zh-TW": {
+    "relay.guide": "部署教學",
+    "relay.guideTitle": "在瀏覽器開啟 Cloudflare Worker 自架中繼部署教學",
+    "relay.guideError": "無法開啟部署教學，請檢查預設瀏覽器後再試一次",
     "relay.relay_enabled": "自架下載中繼",
     "relay.relay_enabled.help": "僅用於解析 Civitai 模型及下載 .safetensors。關閉後使用原連線。",
     "relay.relay_url": "中繼網址",
@@ -347,6 +353,9 @@ window.CFTLocales={
     "models.dedupe.running": "正在檢查選取的模型…"
   },
   "en": {
+    "relay.guide": "Setup guide",
+    "relay.guideTitle": "Open the Cloudflare Worker relay setup guide in your browser",
+    "relay.guideError": "Could not open the guide. Check your default browser and try again.",
     "relay.relay_enabled": "Self-hosted download relay",
     "relay.relay_enabled.help": "Only Civitai model lookup and .safetensors downloads. Turn off for the normal connection.",
     "relay.relay_url": "Relay URL",
@@ -520,6 +529,9 @@ window.CFTLocales={
     "models.dedupe.running": "Checking selected models…"
   },
   "ja": {
+    "relay.guide": "導入手順",
+    "relay.guideTitle": "Cloudflare Worker 中継サーバーの導入手順をブラウザーで開く",
+    "relay.guideError": "手順を開けません。既定のブラウザーを確認して再度お試しください。",
     "relay.relay_enabled": "自前のダウンロード中継",
     "relay.relay_enabled.help": "Civitai モデルの取得と .safetensors のダウンロードのみ。オフで通常の接続に戻ります。",
     "relay.relay_url": "中継 URL",
@@ -693,6 +705,9 @@ window.CFTLocales={
     "models.dedupe.running": "選択したモデルを確認中…"
   },
   "ko": {
+    "relay.guide": "설치 안내",
+    "relay.guideTitle": "브라우저에서 Cloudflare Worker 릴레이 설치 안내 열기",
+    "relay.guideError": "안내를 열 수 없습니다. 기본 브라우저를 확인하고 다시 시도하세요.",
     "relay.relay_enabled": "자체 다운로드 중계",
     "relay.relay_enabled.help": "Civitai 모델 조회와 .safetensors 다운로드 전용입니다. 끄면 기본 연결로 돌아갑니다.",
     "relay.relay_url": "중계 주소",
@@ -866,6 +881,9 @@ window.CFTLocales={
     "models.dedupe.running": "선택한 모델 검사 중…"
   },
   "de": {
+    "relay.guide": "Anleitung",
+    "relay.guideTitle": "Einrichtungsanleitung für das Cloudflare Worker-Relay im Browser öffnen",
+    "relay.guideError": "Die Anleitung konnte nicht geöffnet werden. Standardbrowser prüfen und erneut versuchen.",
     "relay.relay_enabled": "Eigener Download-Relay",
     "relay.relay_enabled.help": "Nur für Civitai-Modelldaten und .safetensors-Downloads. Ausschalten für die normale Verbindung.",
     "relay.relay_url": "Relay-Adresse",
@@ -1039,6 +1057,9 @@ window.CFTLocales={
     "models.dedupe.running": "Ausgewählte Modelle werden geprüft…"
   },
   "fr": {
+    "relay.guide": "Guide",
+    "relay.guideTitle": "Ouvrir le guide de déploiement du relais Cloudflare Worker dans le navigateur",
+    "relay.guideError": "Impossible d’ouvrir le guide. Vérifiez le navigateur par défaut et réessayez.",
     "relay.relay_enabled": "Relais auto-hébergé",
     "relay.relay_enabled.help": "Uniquement les modèles Civitai et le téléchargement de .safetensors. Désactiver pour revenir à la connexion normale.",
     "relay.relay_url": "URL du relais",
@@ -1212,6 +1233,9 @@ window.CFTLocales={
     "models.dedupe.running": "Vérification des modèles sélectionnés…"
   },
   "es": {
+    "relay.guide": "Guía",
+    "relay.guideTitle": "Abrir la guía de configuración del relé de Cloudflare Worker en el navegador",
+    "relay.guideError": "No se pudo abrir la guía. Comprueba el navegador predeterminado y vuelve a intentarlo.",
     "relay.relay_enabled": "Relé propio de descargas",
     "relay.relay_enabled.help": "Solo para consultar modelos Civitai y descargar .safetensors. Desactívalo para volver a la conexión normal.",
     "relay.relay_url": "URL del relé",
@@ -1385,6 +1409,9 @@ window.CFTLocales={
     "models.dedupe.running": "Revisando los modelos seleccionados…"
   },
   "pt-BR": {
+    "relay.guide": "Guia",
+    "relay.guideTitle": "Abrir o guia de configuração do retransmissor Cloudflare Worker no navegador",
+    "relay.guideError": "Não foi possível abrir o guia. Verifique o navegador padrão e tente novamente.",
     "relay.relay_enabled": "Retransmissor próprio",
     "relay.relay_enabled.help": "Só para consultar modelos do Civitai e baixar .safetensors. Desative para voltar à conexão normal.",
     "relay.relay_url": "URL do retransmissor",
@@ -1558,6 +1585,9 @@ window.CFTLocales={
     "models.dedupe.running": "A verificar modelos selecionados…"
   },
   "ru": {
+    "relay.guide": "Инструкция",
+    "relay.guideTitle": "Открыть в браузере инструкцию по настройке ретранслятора Cloudflare Worker",
+    "relay.guideError": "Не удалось открыть инструкцию. Проверьте браузер по умолчанию и повторите попытку.",
     "relay.relay_enabled": "Свой сервер загрузки",
     "relay.relay_enabled.help": "Только для поиска моделей Civitai и загрузки .safetensors. Отключите для обычного подключения.",
     "relay.relay_url": "Адрес сервера",

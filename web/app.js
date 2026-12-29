@@ -5361,6 +5361,19 @@ $("#settingsForm").addEventListener("input", (e) => {
   }
 });
 
+$("#btnRelayGuide").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const url = "https://github.com/ADVICEsama/CivitaiFreeTool/blob/main/worker/README.md";
+  button.disabled = true;
+  try {
+    if (!await api.call("open_url", url)) throw new Error("open_url");
+  } catch {
+    showToast(CFTI18n.t("relay.guideError"));
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $("#btnTestApi").addEventListener("click", async () => {
   const button = $("#btnTestApi");
   button.disabled = true;
