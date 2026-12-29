@@ -26,6 +26,7 @@ html[data-endfield=true] body.external-model-detail-open .ef-model-detail-close 
 @media(max-width:700px){html[data-endfield=true] body.external-model-detail-open #detailPanel .dt-body{grid-template-columns:minmax(0,1fr);gap:4px}html[data-endfield=true] body.external-model-detail-open #detailMask{padding:12px}html[data-endfield=true] body.external-model-detail-open #detailPanel{max-height:calc(var(--app-height,100vh) - 30px)}}
 
 /* Reserve the native caption controls, rather than allowing the settings action under them. */
+html[data-endfield=true]:not([data-window-buttons]) #page-settings[data-compact-caption]>.card>.title-row,
 html[data-endfield=true][data-window-buttons=true] #page-settings>.card>.title-row{padding-right:0!important;min-height:34px}
 html[data-endfield=true] body #mmMasonry[data-model-view=grid]>.ms-card{overflow:visible!important;contain:none!important;content-visibility:visible!important;contain-intrinsic-size:none!important;isolation:isolate}
 html[data-endfield=true] body #mmMasonry[data-model-view=grid]{padding:22px 22px 34px!important;gap:26px}

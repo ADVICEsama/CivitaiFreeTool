@@ -8,6 +8,9 @@ table.grid :is(th,td){vertical-align:middle}
 .iv-generation h2{font-weight:700}.iv-generation h3{font-weight:500}.iv-prompt{font-weight:400}
 .ef-credits{clear:both}.ef-credits a{color:var(--text);text-underline-offset:3px}
 #startupStage{position:fixed;inset:0;z-index:11000;display:grid;place-content:center;background:#202322;color:#f1f3e9;text-align:center;padding:24px}
+/* The workbench behind the opaque startup poster must not take keyboard focus.
+   Keep layout available for the existing startup measurements. */
+#startupStage:not([hidden]) ~ :is(.nav-wrap,main.content){visibility:hidden}
 #startupStage[hidden]{display:none}#startupStage h1{font:700 40px var(--font);letter-spacing:.08em;margin:0 0 12px}
 #startupStage p{font:400 14px 'HarmonyOS Sans SC',sans-serif;color:#c5c9c1}#startupStage .startup-track{width:min(540px,75vw);height:2px;margin:28px auto;background:#62675b;overflow:hidden}
 #startupStage .startup-track i{display:block;width:24%;height:100%;background:#eef82c;animation:startup-pass 1.8s ease-in-out infinite}

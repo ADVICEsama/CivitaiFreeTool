@@ -168,4 +168,5 @@
  document.fonts.ready.then(refreshInk);
  document.fonts.addEventListener('loadingdone',refreshInk);
  window.CFTEndfieldControls={refresh};refresh();
+ window.dispatchEvent(new Event('cft:controls-ready'));
 })();
