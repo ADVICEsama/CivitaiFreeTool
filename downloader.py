@@ -11,6 +11,7 @@ import urllib.error
 import urllib.request
 
 import civitai_api
+import civitai_relay
 import config
 
 CHUNK = 256 * 1024
@@ -448,18 +449,19 @@ class Downloader:
             task.speed=0.0
             task.error=""
             self._notify(task)
+            task._relay_wait = 0
             self._download_once(task)
             if task.status in (ST_DONE, ST_CANCELED, ST_PAUSED):
                 return
             err = task.error or ""
             # 重试无意义的错误：HTTP 状态错误（403/404/416…）、C 站限制、证书错误、哈希不符
-            if (err.startswith("HTTP ") or "暂不可下载" in err
+            if ((err.startswith(("HTTP ", "中转错误：")) and not task._relay_wait) or "暂不可下载" in err
                     or "SHA256 校验失败" in err or "CERTIFICATE" in err.upper()
                     or "certificate" in err):
                 return
             if attempt >= attempts:
                 break
-            delay = min(30, 2 ** (attempt + 1))  # 2,4,8,16,30 秒
+            delay = task._relay_wait or min(30, 2 ** (attempt + 1))  # 2,4,8,16,30 秒
             task.status = ST_RETRYING
             task.speed = 0.0
             task.error = "网络中断，%d 秒后自动重试(%d/%d)。原始错误：%s" % (
@@ -490,6 +492,8 @@ class Downloader:
         self._notify(task)
         dest = os.path.join(task.dest_dir, task.filename)
         tmp = dest + ".part"
+        cfg = dict(self.cfg)
+        relay = civitai_relay.uses_relay(cfg, task.url)
         os.makedirs(task.dest_dir, exist_ok=True)
         pause_ev = self._pause_events.get(task.id, threading.Event())
         cancel_ev = self._cancel_events.get(task.id, threading.Event())
@@ -503,6 +507,9 @@ class Downloader:
             task._partial_path = os.path.abspath(tmp)
         task.downloaded = start_byte
         # 收尾被掐断（数据其实已收全：字节数已达 Content-Length）→ 不重试也不发 416 请求，直接收尾
+        if relay and start_byte and not task.expected_sha256:
+            # Without a hash, never splice an unverified partial into a fresh response.
+            start_byte = task.downloaded = 0
         if start_byte and task.total and start_byte >= task.total:
             if task.expected_sha256:
                 try:
@@ -518,37 +525,51 @@ class Downloader:
                     task.verification_status = "verified" if task.actual_sha256 == task.expected_sha256.strip().lower() else "mismatch"
                     if task.verification_status == "mismatch":
                         task.status = ST_ERROR
-                        task.error = "SHA256 校验失败（文件已保留；可能为 C 站哈希不匹配或下载不完整）"
+                        if relay:
+                            os.replace(tmp, tmp + ".bad")
+                            task.error = "SHA256 校验失败，未生成模型文件"
+                        else:
+                            task.error = "SHA256 校验失败（文件已保留；可能为 C 站哈希不匹配或下载不完整）"
                         self._notify(task)
                         return
                 except OSError:
+                    if relay:
+                        task.status, task.error = ST_ERROR, "中转错误：无法校验临时文件"
+                        self._notify(task)
+                        return
                     pass
             if cancel_ev.is_set() or pause_ev.is_set():
                 task.status=ST_CANCELED if cancel_ev.is_set() else ST_PAUSED;self._notify(task);return
             try:
                 os.replace(tmp, dest)
             except OSError:
-                pass
+                task.status, task.error = ST_ERROR, "临时文件无法保存，请检查目录权限"
+                self._notify(task)
+                return
             task.status = ST_DONE
             task.progress = 100.0
             task.speed = 0.0
             self._notify(task)
             return
 
-        headers = {"User-Agent": "Mozilla/5.0 (CivitaiFreeTool)"}
-        if self.cfg.get("api_key"):
-            headers["Authorization"] = "Bearer " + self.cfg["api_key"]
-        if start_byte:
-            headers["Range"] = "bytes=%d-" % start_byte
-
         t0 = time.time()
         try:
-            req = urllib.request.Request(task.url, headers=headers)
-            opener = civitai_api.build_opener(
-                self.cfg.get("proxy_address") if self.cfg.get("proxy_enabled") else None,
-                self.cfg.get("ssl_verify", True),
-            )
-            with opener.open(req, timeout=int(self.cfg.get("download_timeout", 300))) as resp:
+            timeout = int(cfg.get("download_timeout", 300))
+            if relay:
+                response = civitai_relay.open_file(cfg, task, start_byte, timeout)
+            else:
+                headers = {"User-Agent": "Mozilla/5.0 (CivitaiFreeTool)"}
+                if cfg.get("api_key"):
+                    headers["Authorization"] = "Bearer " + cfg["api_key"]
+                if start_byte:
+                    headers["Range"] = "bytes=%d-" % start_byte
+                req = urllib.request.Request(task.url, headers=headers)
+                opener = civitai_api.build_opener(
+                    cfg.get("proxy_address") if cfg.get("proxy_enabled") else None,
+                    cfg.get("ssl_verify", True),
+                )
+                response = opener.open(req, timeout=timeout)
+            with response as resp:
                 # C 站限制（Early Access/付费/需登录）会把下载重定向到模型网页 → 提前失败
                 _ct = (resp.headers.get("Content-Type") or "").lower()
                 if "text/html" in _ct or "application/json" in _ct:
@@ -561,6 +582,10 @@ class Downloader:
                     total = int(resp.headers.get("Content-Length", 0)) + (start_byte if resp.status == 206 else 0)
                 except Exception:
                     pass
+                if relay:
+                    total = civitai_relay.file_size(resp, start_byte)
+                    if not total and not task.expected_sha256:
+                        raise civitai_relay.RelayError("中转缺少文件大小与校验信息")
                 # 服务器忽略 Range 返回 200：从头下载
                 if resp.status != 206 and start_byte:
                     start_byte = 0
@@ -595,6 +620,8 @@ class Downloader:
                         self._notify(task)
                 # 静默断流检测：有 Content-Length 但实际字节数不足 = 连接被掐断（不是下载完成）
                 # ——不补这一刀的话，截断文件会被当作「下载完成」直接去校验，报「SHA256 校验失败」且不重试
+                if relay and (not task.downloaded or (total and task.downloaded > total)):
+                    raise civitai_relay.RelayError("中转文件长度异常")
                 if total and task.downloaded < total:
                     raise IOError("连接提前结束（%d / %d 字节），网络中断"
                                   % (task.downloaded, total))
@@ -618,6 +645,12 @@ class Downloader:
                 task.actual_sha256 = h.hexdigest()
                 task.verification_status = "verified" if task.actual_sha256 == task.expected_sha256.strip().lower() else "mismatch"
                 if task.verification_status == "mismatch":
+                    if relay:
+                        task.status = ST_ERROR
+                        task.error = "SHA256 校验失败，未生成模型文件"
+                        os.replace(tmp, tmp + ".bad")
+                        self._notify(task)
+                        return
                     # 校验失败：保留文件（可能是 C 站 CDN 哈希不匹配而非损坏），重命名为最终名
                     try:
                         os.replace(tmp, dest)
@@ -632,6 +665,10 @@ class Downloader:
             task.progress = 100.0
             task.speed = 0.0
             self._notify(task)
+        except civitai_relay.RelayError as e:
+            task.status = ST_ERROR
+            task._relay_wait = e.retry_after
+            task.error = str(e) if e.status else "中转错误：" + str(e)
         except urllib.error.HTTPError as e:
             task.status = ST_ERROR
             task.error = "HTTP %d: %s" % (e.code, e.reason)

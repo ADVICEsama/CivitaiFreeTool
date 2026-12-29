@@ -4945,6 +4945,9 @@ const SETTING_FIELDS = [
   ["基本", "download_dir", "下载目录", "text"],
   ["基本", "models_dirs", "模型管理目录（每行一个）", "dirs"],
   ["基本", "site_domain", "站点域名", "select", ["civitai.red", "civitai.com"]],
+  ["网络", "relay_enabled", "自建下载中转", "bool"],
+  ["网络", "relay_url", "中转地址", "text"],
+  ["网络", "relay_key", "中转口令", "password"],
   ["网络", "proxy_enabled", "启用代理", "bool"],
   ["网络", "ssl_verify", "启用证书验证", "bool"],
   ["网络", "proxy_address", "代理地址", "text"],
@@ -5217,6 +5220,15 @@ async function saveSettings() {
     else cfg[k] = el.value;
   });
   updateOrganizeBtns();
+  const invalidRelay = relayProblem(cfg);
+  if (invalidRelay) {
+    const search = $("#settingsSearch");
+    if (search.value) { search.value=""; filterWorkbenchSettings(); }
+    showSettingsCategory("network");
+    $("#setting-"+invalidRelay)?.focus();
+    setStatus(CFTI18n.t("relay."+invalidRelay+".help"));
+    return;
+  }
   const parsedRules = parseOrganizeRules($("#organizeRules").value);
   if (parsedRules.errors.length || (cfg.organize_mode === "rules" && !parsedRules.rules.length)) {
     showSettingsCategory("organize");
@@ -5350,9 +5362,14 @@ $("#settingsForm").addEventListener("input", (e) => {
 });
 
 $("#btnTestApi").addEventListener("click", async () => {
-  const r = await api.call("test_api");
-  alert(r.ok ? r.msg : r.msg);
-  setStatus(r.ok ? "API 正常" : "API 失败");
+  const button = $("#btnTestApi");
+  button.disabled = true;
+  try {
+    const r = await api.call("test_api");
+    alert(r.msg);
+    setStatus(r.ok ? r.msg : "API 失败");
+  } catch { setStatus("API 失败"); }
+  finally { button.disabled = false; }
 });
 $("#btnTestBaidu").addEventListener("click", async () => {
   const button=document.getElementById('btnTestBaidu');button.disabled=true;

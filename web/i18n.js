@@ -11,6 +11,13 @@ function refresh(){
  const heading=document.querySelector('#page-settings>.card>.title-row');
  picker(heading,'settingsLanguagePicker',heading?.querySelector('#openLogs'));
  for(const [anchor,id] of [[document.getElementById('obSteps'),'obTranslationNotice'],[heading,'settingsTranslationNotice']]){if(!anchor)continue;let note=document.getElementById(id);if(!note){note=document.createElement('p');note.id=id;note.className='cft-language-note';note.dataset.i18n='ob.preview';anchor.insertAdjacentElement('afterend',note);}note.hidden=locale==='zh-CN';}
+ for (const row of document.querySelectorAll('#settingsForm [data-setting-key^="relay_"]')) {
+   const key = row.dataset.settingKey, name = t('relay.'+key), help = t('relay.'+key+'.help');
+   label(row.querySelector('.setting-copy label'),name);
+   label(row.querySelector('.setting-copy p'),help);
+   row.querySelector('input')?.setAttribute('aria-label',name);
+   row.dataset.settingSearch = (name+' '+help+' '+key).toLowerCase();
+ }
  for(const el of document.querySelectorAll('[data-i18n]')){const value=t(el.dataset.i18n);if(el.textContent!==value)el.textContent=value;}
  for(const el of document.querySelectorAll('[data-cft-language]')){el.value=locale;el.setAttribute('aria-label',t('language'));}
  for(const attr of ['placeholder','title','aria-label'])for(const el of document.querySelectorAll('[data-i18n-'+attr+']')){const value=t(el.getAttribute('data-i18n-'+attr));if(el.getAttribute(attr)!==value)el.setAttribute(attr,value);}

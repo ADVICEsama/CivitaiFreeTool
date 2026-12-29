@@ -158,12 +158,13 @@ def _cover_for(model_path, *, siblings=None):
 
 API_KEY_REQUIRED_MSG = "请先在设置 → 目录与账号填写并保存 Civitai API Key"
 
-def requires_civitai_key(kind="dict"):
+def requires_civitai_key(kind="dict", *, model_download=False):
     """Block new online work without changing local models, histories or running tasks."""
     def decorate(fn):
         @wraps(fn)
         def guarded(self, *args, **kwargs):
-            if not str((getattr(self, "cfg", None) or {}).get("api_key") or "").strip():
+            cfg = getattr(self, "cfg", None) or {}
+            if not str(cfg.get("api_key") or "").strip() and not (model_download and civitai_relay.enabled(cfg)):
                 if kind == "bool": return False
                 result = {"ok": False, "started": False, "requires_api_key": True, "msg": API_KEY_REQUIRED_MSG}
                 return json.dumps(result, ensure_ascii=False) if kind == "json" else result
@@ -172,6 +173,7 @@ def requires_civitai_key(kind="dict"):
     return decorate
 
 import civitai_api
+import civitai_relay
 import config
 import downloader
 import model_manager
@@ -242,6 +244,11 @@ class Api:
         self._rp_stop_ev = threading.Event()
         # 所有回调依赖都初始化后再恢复。重启只恢复记录，不擅自开始网络下载。
         self.dl.load_tasks(resume=False)
+
+    def _download_api(self):
+        if self.cfg.get("relay_enabled"):
+            return civitai_relay.DownloadAPI(self.cfg)
+        return self.api
 
     def _new_api(self):
         return civitai_api.CivitaiAPI(
@@ -639,6 +646,12 @@ class Api:
 
     def save_config(self, new_cfg):
         previous=dict(self.cfg)
+        candidate = {**previous, **(new_cfg or {})}
+        if candidate.get("relay_enabled"):
+            try:
+                civitai_relay.settings(candidate)
+            except civitai_relay.RelayError:
+                return False
         # 真 merge：只更新传入字段，绝不回退未传入的已保存设置
         for k, v in (new_cfg or {}).items():
             self.cfg[k] = v
@@ -791,6 +804,19 @@ class Api:
             return "-file-" + str(file.get("id") if file.get("id") is not None else index + 1)
         return ""
 
+    def _files_for_url(self, version, u):
+        from urllib.parse import urlsplit, parse_qs
+        query = parse_qs(urlsplit(u).query, keep_blank_values=True)
+        explicit = [v for k, values in query.items() if k.lower() == 'fileid' for v in values]
+        if explicit:
+            if len(set(explicit)) != 1 or not explicit[0].isdigit():
+                raise civitai_api.CivitaiError('下载链接的文件 ID 无效，未退回下载主文件')
+            files = [f for f in self.api.model_files(version) if str(f.get('id')) == explicit[0]]
+            if not files:
+                raise civitai_api.CivitaiError('指定文件不属于这个版本，未退回下载主文件')
+            return files
+        return self._choose_model_files(version)
+
     def _choose_model_files(self, version):
         if not hasattr(self, "_file_choices"): self._file_choices = FileChoiceBroker()
         return self._file_choices.choose(self.api.model_files(version), version.get("name") or "模型版本",
@@ -808,7 +834,7 @@ class Api:
         broker = getattr(self, '_file_choices', None)
         return broker.acknowledge(identity) if broker else {'ok': False, 'msg': '没有待选择的下载'}
 
-    @requires_civitai_key("dict")
+    @requires_civitai_key("dict", model_download=True)
     def parse_urls(self, urls):
         """解析 URL 并加入下载队列（后台线程），返回任务 id 用于轮询进度"""
         urls = [u for u in (urls or []) if u and u.strip()]
@@ -819,7 +845,7 @@ class Api:
         self._parse_state = state
 
         def work():
-            api = self.api
+            api = self._download_api()
             for u in urls:
                 try:
                     model_id, version_id = api.resolve_url(u)
@@ -846,7 +872,7 @@ class Api:
                                                "msg": "需付费（Early Access）"})
                         state["done"] += 1
                         continue
-                    files = self._choose_model_files(version)
+                    files = self._files_for_url(version, u)
                     if not files:
                         state["items"].append({"url": u, "ok": False, "cancelled": True, "msg": "已取消文件下载"})
                         state["done"] += 1
@@ -1258,7 +1284,7 @@ class Api:
         if not model_id or not version_id:
             return {"ok":False,"msg":"旧记录缺少准确文件信息，请从原模型页面重新下载"}
         try:
-            version = self.api.get_model_version(version_id)
+            version = self._download_api().get_model_version(version_id)
             files = self.api.model_files(version)
             if file_id:
                 file = next((f for f in files if str(f.get("id")) == str(file_id)), None)
@@ -1440,7 +1466,9 @@ class Api:
         return {"ok":ok,"msg":"队列顺序已保存；前面的等待任务优先，正在下载的任务不中断" if ok else "排序请求无效，任务未改变"}
 
     def dl_action(self, action, filenames=None, task_ids=None):
-        if action in ("start", "start_all", "retry") and not str((getattr(self,"cfg",None) or {}).get("api_key") or "").strip(): return False
+        cfg = getattr(self, "cfg", None) or {}
+        if action in ("start", "start_all", "retry") and not (str(cfg.get("api_key") or "").strip() or civitai_relay.enabled(cfg)):
+            return False
         tasks = [t for t in self.dl.tasks if (t.id in task_ids if task_ids is not None else t.filename in (filenames or []))]
         if action == "start_all":
             for t in list(self.dl.tasks):
@@ -2298,20 +2326,21 @@ class Api:
         st = getattr(self, "_img_dl_state", None)
         return json.dumps(st or {"total": 0, "done": 0})
 
-    @requires_civitai_key("dict")
+    @requires_civitai_key("dict", model_download=True)
     def _enqueue_one(self, url, dest_dir=None, skip_if_exists=False, _version=None, _file=None, _model_id=None):
         """同步解析单条 URL 并入队（忽略付费状态）。返回 item dict：{url, ok, msg, task_id?}
 
         dest_dir 非空时表示「指定落点」（更新下载：新版直接下到旧版所在文件夹，且不被全局目标搬走）。
         skip_if_exists=True 时做防重复：目标文件已存在、或该版本已在队列里 → 直接跳过不重复下载。
         """
-        api = self.api
+        api = self._download_api()
         u = (url or "").strip()
         item = {"url": u, "ok": False, "msg": ""}
         try:
-            model_id, version_id = api.resolve_url(u)
             if _version is not None:
                 model_id, version_id = _model_id, _version["id"]
+            else:
+                model_id, version_id = api.resolve_url(u)
             if not version_id:
                 m = api.get_model(model_id)
                 vs = m.get("modelVersions") or []
@@ -2321,17 +2350,7 @@ class Api:
                 version_id = vs[0]["id"]
             version = _version if _version is not None else api.get_model_version(version_id)
             if _file is None:
-                from urllib.parse import urlsplit, parse_qs
-                query = parse_qs(urlsplit(u).query, keep_blank_values=True)
-                explicit = [v for k, values in query.items() if k.lower() == 'fileid' for v in values]
-                if explicit:
-                    if len(set(explicit)) != 1 or not explicit[0].isdigit():
-                        raise civitai_api.CivitaiError('下载链接的文件 ID 无效，未退回下载主文件')
-                    files = [f for f in api.model_files(version) if str(f.get('id')) == explicit[0]]
-                    if not files:
-                        raise civitai_api.CivitaiError('指定文件不属于这个版本，未退回下载主文件')
-                else:
-                    files = self._choose_model_files(version)
+                files = self._files_for_url(version, u)
                 if not files:
                     return {**item, "cancelled": True, "msg": "已取消文件下载"}
                 results = [self._enqueue_one(u, dest_dir, skip_if_exists, version, file, model_id) for file in files]
@@ -2409,7 +2428,7 @@ class Api:
             item["msg"] = str(e)[:200]
         return item
 
-    @requires_civitai_key("dict")
+    @requires_civitai_key("dict", model_download=True)
     def dl_enqueue_url(self, url):
         """强制解析单条 URL 并入队（忽略付费状态，用于「仍要下载」，后台执行）"""
         state = {"running": True, "total": 1, "done": 0, "items": [], "finished": False}
@@ -2425,17 +2444,17 @@ class Api:
         threading.Thread(target=work, daemon=True).start()
         return {"started": True}
 
-    @requires_civitai_key("dict")
+    @requires_civitai_key("dict", model_download=True)
     def dl_enqueue_url_sync(self, url):
         """Legacy synchronous caller; extension endpoint uses dl_submit_url to avoid timeout."""
         item = self._enqueue_one(url)
         if item.get("ok"): self._notify_ext_download_started()
         return item
 
-    @requires_civitai_key("dict")
+    @requires_civitai_key("dict", model_download=True)
     def dl_submit_url(self, url):
         """Extension bridge acknowledges submission immediately; selection continues in CFT."""
-        try: self.api.resolve_url(url)
+        try: self._download_api().resolve_url(url)
         except Exception: return {"ok": False, "msg": "不是有效的 Civitai 模型链接"}
         result = self.dl_enqueue_url(url)
         if result.get("started"): self._notify_ext_download_started()
@@ -5093,8 +5112,12 @@ class Api:
     # ---------------- 测试 ----------------
     def test_api(self):
         try:
+            if self.cfg.get("relay_enabled"):
+                return {"ok": True, "msg": civitai_relay.check(self.cfg)}
             d = self.api._get("/models", {"limit": 1})
             return {"ok": True, "msg": "API 正常，返回模型数: %d" % len(d.get("items", []))}
+        except civitai_relay.RelayError as e:
+            return {"ok": False, "msg": str(e)}
         except Exception as e:
             return {"ok": False, "msg": _friendly_api_error(e)}
 

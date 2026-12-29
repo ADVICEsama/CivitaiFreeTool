@@ -1,7 +1,16 @@
 /* Account setup gates new online work; offline model management stays usable. */
 const CIVITAI_LOCKED_PAGES = ['download','dlmanager','updates','reverse'];
 const CIVITAI_KEY_ACTIONS = new Set(['parse_urls','dl_enqueue_url','dl_enqueue_url_sync','dl_submit_url','download_image_models','mm_check_updates','mm_check_update','mm_update_models','rp_start','rp_identify_model','rp_add_paths']);
-let savedApiKeyPresent = null;
+let savedApiKeyPresent = null, savedRelayPresent = null;
+const RELAY_ACTIONS = new Set(['parse_urls','dl_enqueue_url','dl_enqueue_url_sync','dl_submit_url','dl_action']);
+function relayProblem(cfg) {
+  if (!cfg?.relay_enabled) return '';
+  if (!/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+\/*$/i.test(String(cfg.relay_url || '').trim())) return 'relay_url';
+  const key = String(cfg.relay_key || '').trim();
+  return /^[!-~]{24,512}$/.test(key) && key !== String(cfg.api_key || '').trim() ? '' : 'relay_key';
+}
+function relayReady(cfg) {return !!cfg?.relay_enabled && !relayProblem(cfg);}
+function hasModelRelay() {return savedRelayPresent ?? relayReady(state.cfg);}
 function hasCivitaiKey() {return savedApiKeyPresent ?? !!String(state.cfg?.api_key || '').trim();}
 function goToApiKeySettings() {
   switchPage('settings');showSettingsCategory('general');
@@ -20,12 +29,12 @@ function apiKeyPrompt() {
 }
 function guardCivitaiAction(method,args) {
   const protectedAction=CIVITAI_KEY_ACTIONS.has(method)||(method==='dl_action'&&['start','start_all','retry'].includes(args[0]));
-  if(!protectedAction||hasCivitaiKey())return true;
+  if(!protectedAction||hasCivitaiKey()||(RELAY_ACTIONS.has(method)&&hasModelRelay()))return true;
   setStatus('请先填写并保存 Civitai API Key');apiKeyPrompt();return false;
 }
 function refreshApiKeyGates() {
-  const locked=!hasCivitaiKey();
   for(const name of CIVITAI_LOCKED_PAGES){
+    const locked=!hasCivitaiKey() && !(hasModelRelay() && ['download','dlmanager'].includes(name));
     const page=document.getElementById('page-'+name);if(!page)continue;
     let gate=page.querySelector('.api-key-gate');
     if(!gate){
@@ -42,6 +51,7 @@ function refreshApiKeyGates() {
   }
 }
 window.addEventListener('cft:config-saved',e=>{
+  if(Object.hasOwn(e.detail||{},'relay_enabled'))savedRelayPresent=relayReady({...state.cfg,...e.detail});
   if(Object.prototype.hasOwnProperty.call(e.detail||{},'api_key'))savedApiKeyPresent=!!String(e.detail.api_key||'').trim();
   refreshApiKeyGates();
 });

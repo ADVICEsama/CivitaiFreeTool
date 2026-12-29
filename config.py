@@ -61,6 +61,9 @@ DEFAULTS = {
     "save_raw_json": True,
     "save_translated_json": True,
     "max_images_per_model": 5,
+    "relay_enabled": False,
+    "relay_url": "",
+    "relay_key": "",
     "proxy_enabled": False,
     "ssl_verify": True,  # TLS 证书验证（代理 MITM 时取消勾选可跳过）
     "proxy_address": "127.0.0.1:7897",

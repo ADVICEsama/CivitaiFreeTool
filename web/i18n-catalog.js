@@ -1,6 +1,12 @@
 /* UI strings only. Never translate user/model data. */
 window.CFTLocales={
   "zh-CN": {
+    "relay.relay_enabled": "自建下载中转",
+    "relay.relay_enabled.help": "仅用于 Civitai 模型解析和 .safetensors 下载。关闭后使用原线路。",
+    "relay.relay_url": "中转地址",
+    "relay.relay_url.help": "填写自己的 HTTPS 域名，例如 https://relay.example.com，不带路径和参数。",
+    "relay.relay_key": "中转口令",
+    "relay.relay_key.help": "填写 Worker 的独立 SECRET (24–512 ASCII)，不是 Civitai API Key。保存后点击“测试 API 连接”。",
     "translation.deepseek_api_key": "DeepSeek API Key",
     "translation.deepseek_prompt": "简介翻译提示词",
     "translation.keyHelp": "密钥保存在本机。请求按 DeepSeek 账户计费。",
@@ -168,6 +174,12 @@ window.CFTLocales={
     "models.dedupe.running": "正在检查选中的模型…"
   },
   "zh-TW": {
+    "relay.relay_enabled": "自架下載中繼",
+    "relay.relay_enabled.help": "僅用於解析 Civitai 模型及下載 .safetensors。關閉後使用原連線。",
+    "relay.relay_url": "中繼網址",
+    "relay.relay_url.help": "請輸入自有 HTTPS 網域，例如 https://relay.example.com，不含路徑及參數。",
+    "relay.relay_key": "中繼密語",
+    "relay.relay_key.help": "請填寫 Worker 的獨立 SECRET (24–512 ASCII)，請勿使用 Civitai API 金鑰。儲存後測試 API 連線。",
     "translation.deepseek_api_key": "DeepSeek API 金鑰",
     "translation.deepseek_prompt": "模型簡介翻譯提示詞",
     "translation.keyHelp": "金鑰儲存在本機，費用由 DeepSeek 帳戶支付。",
@@ -335,6 +347,12 @@ window.CFTLocales={
     "models.dedupe.running": "正在檢查選取的模型…"
   },
   "en": {
+    "relay.relay_enabled": "Self-hosted download relay",
+    "relay.relay_enabled.help": "Only Civitai model lookup and .safetensors downloads. Turn off for the normal connection.",
+    "relay.relay_url": "Relay URL",
+    "relay.relay_url.help": "Enter your HTTPS origin, e.g. https://relay.example.com, without a path or query.",
+    "relay.relay_key": "Relay secret",
+    "relay.relay_key.help": "Use the Worker's separate SECRET (24–512 ASCII), not your Civitai API key. Save, then test the API connection.",
     "translation.deepseek_api_key": "DeepSeek API key",
     "translation.deepseek_prompt": "Description translation prompt",
     "translation.keyHelp": "Stored locally. Requests are billed to your DeepSeek account.",
@@ -502,6 +520,12 @@ window.CFTLocales={
     "models.dedupe.running": "Checking selected models…"
   },
   "ja": {
+    "relay.relay_enabled": "自前のダウンロード中継",
+    "relay.relay_enabled.help": "Civitai モデルの取得と .safetensors のダウンロードのみ。オフで通常の接続に戻ります。",
+    "relay.relay_url": "中継 URL",
+    "relay.relay_url.help": "自分の HTTPS ドメイン（例：https://relay.example.com）。パスやクエリは不要です。",
+    "relay.relay_key": "中継の秘密鍵",
+    "relay.relay_key.help": "Civitai API キーではなく Worker 専用の SECRET (24–512 ASCII) を入力。保存後に API 接続をテストしてください。",
     "translation.deepseek_api_key": "DeepSeek API キー",
     "translation.deepseek_prompt": "モデル説明の翻訳プロンプト",
     "translation.keyHelp": "キーはこの端末に保存されます。料金は DeepSeek アカウントに請求されます。",
@@ -669,6 +693,12 @@ window.CFTLocales={
     "models.dedupe.running": "選択したモデルを確認中…"
   },
   "ko": {
+    "relay.relay_enabled": "자체 다운로드 중계",
+    "relay.relay_enabled.help": "Civitai 모델 조회와 .safetensors 다운로드 전용입니다. 끄면 기본 연결로 돌아갑니다.",
+    "relay.relay_url": "중계 주소",
+    "relay.relay_url.help": "경로나 쿼리 없이 본인 HTTPS 도메인을 입력하세요. 예: https://relay.example.com",
+    "relay.relay_key": "중계 암호",
+    "relay.relay_key.help": "Civitai API 키가 아닌 Worker 전용 SECRET (24–512 ASCII)을 입력하세요. 저장 후 API 연결을 테스트하세요.",
     "translation.deepseek_api_key": "DeepSeek API 키",
     "translation.deepseek_prompt": "모델 설명 번역 프롬프트",
     "translation.keyHelp": "키는 이 기기에 저장됩니다. 요금은 DeepSeek 계정으로 청구됩니다.",
@@ -836,6 +866,12 @@ window.CFTLocales={
     "models.dedupe.running": "선택한 모델 검사 중…"
   },
   "de": {
+    "relay.relay_enabled": "Eigener Download-Relay",
+    "relay.relay_enabled.help": "Nur für Civitai-Modelldaten und .safetensors-Downloads. Ausschalten für die normale Verbindung.",
+    "relay.relay_url": "Relay-Adresse",
+    "relay.relay_url.help": "Eigene HTTPS-Domain ohne Pfad oder Parameter, z. B. https://relay.example.com.",
+    "relay.relay_key": "Relay-Geheimnis",
+    "relay.relay_key.help": "Separates Worker-SECRET (24–512 ASCII) verwenden, nicht den Civitai-API-Schlüssel. Speichern und API-Verbindung testen.",
     "translation.deepseek_api_key": "DeepSeek-API-Schlüssel",
     "translation.deepseek_prompt": "Anweisung für die Übersetzung der Beschreibung",
     "translation.keyHelp": "Lokal gespeichert. Die Abrechnung erfolgt über Ihr DeepSeek-Konto.",
@@ -1003,6 +1039,12 @@ window.CFTLocales={
     "models.dedupe.running": "Ausgewählte Modelle werden geprüft…"
   },
   "fr": {
+    "relay.relay_enabled": "Relais auto-hébergé",
+    "relay.relay_enabled.help": "Uniquement les modèles Civitai et le téléchargement de .safetensors. Désactiver pour revenir à la connexion normale.",
+    "relay.relay_url": "URL du relais",
+    "relay.relay_url.help": "Votre domaine HTTPS sans chemin ni paramètres, par ex. https://relay.example.com.",
+    "relay.relay_key": "Secret du relais",
+    "relay.relay_key.help": "Utilisez le SECRET (24–512 ASCII) du Worker, pas votre clé API Civitai. Enregistrez puis testez la connexion API.",
     "translation.deepseek_api_key": "Clé API DeepSeek",
     "translation.deepseek_prompt": "Consigne de traduction des descriptions",
     "translation.keyHelp": "Clé stockée localement. Les requêtes sont facturées sur votre compte DeepSeek.",
@@ -1170,6 +1212,12 @@ window.CFTLocales={
     "models.dedupe.running": "Vérification des modèles sélectionnés…"
   },
   "es": {
+    "relay.relay_enabled": "Relé propio de descargas",
+    "relay.relay_enabled.help": "Solo para consultar modelos Civitai y descargar .safetensors. Desactívalo para volver a la conexión normal.",
+    "relay.relay_url": "URL del relé",
+    "relay.relay_url.help": "Tu dominio HTTPS sin ruta ni parámetros, p. ej. https://relay.example.com.",
+    "relay.relay_key": "Secreto del relé",
+    "relay.relay_key.help": "Usa el SECRET (24–512 ASCII) del Worker, no tu clave API de Civitai. Guarda y prueba la conexión API.",
     "translation.deepseek_api_key": "Clave de API de DeepSeek",
     "translation.deepseek_prompt": "Instrucciones para traducir descripciones",
     "translation.keyHelp": "La clave se guarda localmente. Las solicitudes se facturan a tu cuenta de DeepSeek.",
@@ -1337,6 +1385,12 @@ window.CFTLocales={
     "models.dedupe.running": "Revisando los modelos seleccionados…"
   },
   "pt-BR": {
+    "relay.relay_enabled": "Retransmissor próprio",
+    "relay.relay_enabled.help": "Só para consultar modelos do Civitai e baixar .safetensors. Desative para voltar à conexão normal.",
+    "relay.relay_url": "URL do retransmissor",
+    "relay.relay_url.help": "Seu domínio HTTPS sem caminho nem parâmetros, ex.: https://relay.example.com.",
+    "relay.relay_key": "Segredo do retransmissor",
+    "relay.relay_key.help": "Use o SECRET (24–512 ASCII) do Worker, não sua chave de API do Civitai. Salve e teste a conexão da API.",
     "translation.deepseek_api_key": "Chave de API do DeepSeek",
     "translation.deepseek_prompt": "Instruções para traduzir descrições",
     "translation.keyHelp": "A chave fica salva neste dispositivo. As solicitações são cobradas na sua conta DeepSeek.",
@@ -1504,6 +1558,12 @@ window.CFTLocales={
     "models.dedupe.running": "A verificar modelos selecionados…"
   },
   "ru": {
+    "relay.relay_enabled": "Свой сервер загрузки",
+    "relay.relay_enabled.help": "Только для поиска моделей Civitai и загрузки .safetensors. Отключите для обычного подключения.",
+    "relay.relay_url": "Адрес сервера",
+    "relay.relay_url.help": "Ваш домен HTTPS без пути и параметров, например https://relay.example.com.",
+    "relay.relay_key": "Секрет сервера",
+    "relay.relay_key.help": "Введите отдельный SECRET (24–512 ASCII) для Worker, а не ключ API Civitai. Сохраните и проверьте подключение к API.",
     "translation.deepseek_api_key": "API-ключ DeepSeek",
     "translation.deepseek_prompt": "Промпт для перевода описаний",
     "translation.keyHelp": "Ключ хранится локально. Запросы оплачиваются с вашего счёта DeepSeek.",
