@@ -157,6 +157,23 @@ class RelayTests(unittest.TestCase):
         self.assertFalse(self.app._enqueue_one(self.url.replace("=4", "=5"))["ok"])
         self.app.dl.add_task.assert_called_once()
 
+    def test_diffusion_model_version_queues_only_its_safetensors_weight(self):
+        version = self.version()
+        files = version["files"]
+        files[0]["type"] = "Training Data"
+        files[1]["type"] = files[2]["type"] = "Diffusion Model"
+        self.opener.open.side_effect = [response(version), response({"id": 1, "name": "Demo"})]
+        result = self.app._enqueue_one("https://civitai.red/models/1/demo?modelVersionId=2", self.tmp.name)
+        self.assertTrue(result["ok"], result.get("msg"))
+        self.app.dl.add_task.assert_called_once()
+        task = self.app.dl.add_task.call_args.args[0]
+        self.assertEqual(task.url, self.url)
+        self.assertEqual(task.info["fileId"], 4)
+        self.assertEqual(task.expected_sha256, self.sha)
+        for rejected in (files[0], files[2]):
+            with self.assertRaises(relay.RelayError):
+                self.app._download_api().file_download_url(version, rejected)
+
     def test_batch_explicit_file(self):
         self.opener.open.return_value = response(self.version())
         with patch("webui.threading.Thread") as thread:

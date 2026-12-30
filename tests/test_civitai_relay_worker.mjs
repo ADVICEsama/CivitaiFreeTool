@@ -59,6 +59,24 @@ test('stream exact file, forward Range and HEAD, never send secrets to storage',
   }
 });
 
+test('allow Diffusion Model weights but reject attachments and non-Safetensors', async t=>{
+  const files = [
+    {id:5,type:'Diffusion Model',name:'weights.safetensors'},
+    {id:6,type:'Training Data',name:'extra.safetensors'},
+    {id:7,type:'Diffusion Model',name:'weights.gguf'},
+  ];
+  t.mock.method(globalThis,'fetch',url=>{
+    if (String(url).includes('model-versions')) return Response.json({id:2,files});
+    assert.equal(url,'https://civitai.com/api/download/models/2?fileId=5');
+    return new Response('abc',{status:206,headers:{'Content-Range':'bytes 0-2/7'}});
+  });
+  const res = await send('/download/2?fileId=5',{headers:{Range:'bytes=0-2'}});
+  assert.equal(res.status,206);
+  assert.equal(await res.text(),'abc');
+  for (const id of [6,7]) assert.equal((await send('/download/2?fileId='+id)).status,403);
+  assert.equal(fetch.mock.callCount(),4);
+});
+
 test('reject unknown variants, unexpected storage and HTML', async t=>{
   t.mock.method(globalThis,'fetch',url=>String(url).includes('model-versions')
     ? Response.json(version) : Response.redirect('https://other.example.com/object',302));

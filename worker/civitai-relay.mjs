@@ -36,7 +36,7 @@ async function download(request, versionId, fileId, token) {
   if (info.status !== 200) return upstreamError(info);
   const version = await info.json();
   const file = version.files?.find(f=>String(f.id)===fileId);
-  if (String(version.id)!==versionId || file?.type!=='Model' || !/\.safetensors$/i.test(file.name))
+  if (String(version.id)!==versionId || !['Model','Diffusion Model'].includes(file?.type) || !/\.safetensors$/i.test(file.name))
     return failure(403,'Not a Safetensors model file');
   const head = request.method === 'HEAD';
   let res = await api('/api/download/models/'+versionId+'?fileId='+fileId,token,range);

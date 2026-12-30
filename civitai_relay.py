@@ -86,6 +86,11 @@ def check(cfg):
         return "自建中转连接及口令验证成功（不代表上游模型可下载）"
 
 
+def _relay_weight(file):
+    return (isinstance(file, dict) and file.get("type") in ("Model", "Diffusion Model")
+            and str(file.get("name") or "").lower().endswith(".safetensors"))
+
+
 class DownloadAPI(CivitaiAPI):
     """Only used during download resolution, not for account or hash lookups."""
     def __init__(self, cfg):
@@ -129,8 +134,7 @@ class DownloadAPI(CivitaiAPI):
 
     def get_model_version(self, version_id):
         version = super().get_model_version(version_id)
-        files = [f for f in version.get("files") or [] if isinstance(f, dict)
-                 and f.get("type") == "Model" and str(f.get("name")).lower().endswith(".safetensors")]
+        files = [f for f in version.get("files") or [] if _relay_weight(f)]
         if not files:
             raise RelayError("自建中转只下载 Safetensors 模型，其他格式请关闭中转后使用直连")
         for file in files:
@@ -142,7 +146,7 @@ class DownloadAPI(CivitaiAPI):
 
     def file_download_url(self, version, file):
         # Store canonical Civitai identity only. Select the transport when starting/resuming.
-        if file.get("type") != "Model" or not str(file.get("name")).lower().endswith(".safetensors"):
+        if not _relay_weight(file):
             raise RelayError("自建中转只下载 Safetensors 模型")
         if not re.fullmatch("[1-9][0-9]*", str(file.get("id"))):
             raise RelayError("缺少准确文件 ID，未下载默认文件")
