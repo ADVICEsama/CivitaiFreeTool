@@ -399,7 +399,7 @@ $("#btnClearUrls").addEventListener("click", () => {
   $("#urlRows").innerHTML = "";
   addUrlRow();
 });
-// 批量下载跳转提示：告诉用户任务已排队，等待即可（4 秒自动关闭，也可点按钮）
+// 提交解析不等于已入队。
 function showDlNotice() {
   const mask = document.createElement("div");
   mask.className = "rd-mask";
@@ -407,7 +407,7 @@ function showDlNotice() {
   dlg.className = "rename-dialog";
   dlg.style.width = "380px";
   dlg.innerHTML =
-    '<div class="rd-title">已在下载队列中</div>' +
+    '<div class="rd-title">' + esc(CFTI18n.t("download.resolving")) + '</div>' +
     '<div style="font-size:calc(13px * var(--type-scale, 1));color:var(--text-dim);line-height:1.8">请求已提交解析；多文件版本将在本页弹窗选择，请等待结果，无需重复点击「解析」。</div>' +
     '<div class="rd-actions"><button class="btn btn-primary" id="dnOk">知道了</button></div>';
   document.body.appendChild(mask);
@@ -418,13 +418,16 @@ function showDlNotice() {
   mask.addEventListener("click", close);
 }
 
-// Chrome 扩展一键下载成功 → 后端推送：自动切到下载管理页并刷新
+// Do not cover a pending file chooser with an acknowledgement dialog.
 window.__extDownloadStarted = function () {
-  try {
-    switchPage("dlmanager");
-    dlRefresh();
-    showDlNotice();
-  } catch (e) { /* 忽略 */ }
+  switchPage("dlmanager");
+  if ($("#dlQueuePanel")?.hidden) $("#dlQueueTab").click();
+  setStatus(CFTI18n.t("download.resolving"));
+};
+window.__extDownloadResult = function (status, reason) {
+  const label = CFTI18n.t("download." + status);
+  setStatus(reason ? label + " · " + reason : label);
+  if (status === "queued" || status === "partial") dlRefresh();
 };
 
 $("#btnParse").addEventListener("click", async () => {  const urls = $$("#urlRows .url-row input").map((i) => i.value.trim()).filter(Boolean);

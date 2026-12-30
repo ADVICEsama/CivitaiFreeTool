@@ -65,6 +65,20 @@ const server = require('../scripts/preview_endfield_settings.cjs');
       await p.evaluate(()=>saveSettings());
       assert.deepEqual(await p.evaluate(()=>[hasModelRelay(),hasCivitaiKey(),...CIVITAI_LOCKED_PAGES.map(
         id=>document.getElementById('page-'+id).classList.contains('api-key-locked'))]),[true,false,false,false,true,true]);
+      const notices = await p.evaluate(()=>{
+        const messages = [];
+        document.getElementById('dlHistoryTab').click();
+        window.__extDownloadStarted();
+        if (document.getElementById('dlQueuePanel').hidden) throw Error('queue is still hidden');
+        messages.push(document.getElementById('statusText').textContent);
+        for(const [status,reason] of [['failed','HTTP 429'],['cancelled',''],['queued','']]){
+          window.__extDownloadResult(status,reason);
+          messages.push(document.getElementById('statusText').textContent);
+        }
+        return [messages,!!document.querySelector('#page-dlmanager.active'),!!document.getElementById('dnOk')];
+      });
+      assert.deepEqual(notices,[['正在解析下载请求…','未加入下载队列 · HTTP 429','已取消文件选择','已加入下载队列'],true,false]);
+      await p.evaluate(()=>switchPage('settings'));
       await p.evaluate(()=>CFTI18n.apply('en'));
       assert.match(await p.locator('#setting-relay_key-help').textContent(),/Worker/);
       assert.equal((await guide.innerText()).trim(),'Setup guide');

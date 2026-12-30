@@ -1,6 +1,11 @@
 /* UI strings only. Never translate user/model data. */
 window.CFTLocales={
   "zh-CN": {
+    "download.resolving": "正在解析下载请求…",
+    "download.queued": "已加入下载队列",
+    "download.cancelled": "已取消文件选择",
+    "download.failed": "未加入下载队列",
+    "download.partial": "部分文件未入队",
     "relay.guide": "部署教程",
     "relay.guideTitle": "在浏览器中打开 Cloudflare Worker 自建中转部署教程",
     "relay.guideError": "无法打开部署教程，请检查默认浏览器后重试",
@@ -177,6 +182,11 @@ window.CFTLocales={
     "models.dedupe.running": "正在检查选中的模型…"
   },
   "zh-TW": {
+    "download.resolving": "正在解析下載要求…",
+    "download.queued": "已加入下載佇列",
+    "download.cancelled": "已取消選取檔案",
+    "download.failed": "未加入下載佇列",
+    "download.partial": "部分檔案未加入佇列",
     "relay.guide": "部署教學",
     "relay.guideTitle": "在瀏覽器開啟 Cloudflare Worker 自架中繼部署教學",
     "relay.guideError": "無法開啟部署教學，請檢查預設瀏覽器後再試一次",
@@ -353,6 +363,11 @@ window.CFTLocales={
     "models.dedupe.running": "正在檢查選取的模型…"
   },
   "en": {
+    "download.resolving": "Resolving download…",
+    "download.queued": "Added to download queue",
+    "download.cancelled": "File selection cancelled",
+    "download.failed": "Not added to download queue",
+    "download.partial": "Some files were not queued",
     "relay.guide": "Setup guide",
     "relay.guideTitle": "Open the Cloudflare Worker relay setup guide in your browser",
     "relay.guideError": "Could not open the guide. Check your default browser and try again.",
@@ -529,6 +544,11 @@ window.CFTLocales={
     "models.dedupe.running": "Checking selected models…"
   },
   "ja": {
+    "download.resolving": "ダウンロードを解析中…",
+    "download.queued": "ダウンロードキューに追加しました",
+    "download.cancelled": "ファイル選択をキャンセルしました",
+    "download.failed": "キューに追加できませんでした",
+    "download.partial": "一部のファイルをキューに追加できませんでした",
     "relay.guide": "導入手順",
     "relay.guideTitle": "Cloudflare Worker 中継サーバーの導入手順をブラウザーで開く",
     "relay.guideError": "手順を開けません。既定のブラウザーを確認して再度お試しください。",
@@ -705,6 +725,11 @@ window.CFTLocales={
     "models.dedupe.running": "選択したモデルを確認中…"
   },
   "ko": {
+    "download.resolving": "다운로드 요청 분석 중…",
+    "download.queued": "다운로드 대기열에 추가됨",
+    "download.cancelled": "파일 선택 취소됨",
+    "download.failed": "다운로드 대기열에 추가하지 못함",
+    "download.partial": "일부 파일을 대기열에 추가하지 못함",
     "relay.guide": "설치 안내",
     "relay.guideTitle": "브라우저에서 Cloudflare Worker 릴레이 설치 안내 열기",
     "relay.guideError": "안내를 열 수 없습니다. 기본 브라우저를 확인하고 다시 시도하세요.",
@@ -881,6 +906,11 @@ window.CFTLocales={
     "models.dedupe.running": "선택한 모델 검사 중…"
   },
   "de": {
+    "download.resolving": "Download wird geprüft…",
+    "download.queued": "Zur Warteschlange hinzugefügt",
+    "download.cancelled": "Dateiauswahl abgebrochen",
+    "download.failed": "Nicht zur Warteschlange hinzugefügt",
+    "download.partial": "Einige Dateien wurden nicht hinzugefügt",
     "relay.guide": "Anleitung",
     "relay.guideTitle": "Einrichtungsanleitung für das Cloudflare Worker-Relay im Browser öffnen",
     "relay.guideError": "Die Anleitung konnte nicht geöffnet werden. Standardbrowser prüfen und erneut versuchen.",
@@ -1057,6 +1087,11 @@ window.CFTLocales={
     "models.dedupe.running": "Ausgewählte Modelle werden geprüft…"
   },
   "fr": {
+    "download.resolving": "Analyse du téléchargement…",
+    "download.queued": "Ajouté à la file de téléchargement",
+    "download.cancelled": "Sélection annulée",
+    "download.failed": "Échec de l’ajout à la file",
+    "download.partial": "Certains fichiers n’ont pas été ajoutés",
     "relay.guide": "Guide",
     "relay.guideTitle": "Ouvrir le guide de déploiement du relais Cloudflare Worker dans le navigateur",
     "relay.guideError": "Impossible d’ouvrir le guide. Vérifiez le navigateur par défaut et réessayez.",
@@ -1233,6 +1268,11 @@ window.CFTLocales={
     "models.dedupe.running": "Vérification des modèles sélectionnés…"
   },
   "es": {
+    "download.resolving": "Procesando descarga…",
+    "download.queued": "Añadido a la cola de descargas",
+    "download.cancelled": "Selección cancelada",
+    "download.failed": "No se añadió a la cola de descargas",
+    "download.partial": "Algunos archivos no se añadieron a la cola",
     "relay.guide": "Guía",
     "relay.guideTitle": "Abrir la guía de configuración del relé de Cloudflare Worker en el navegador",
     "relay.guideError": "No se pudo abrir la guía. Comprueba el navegador predeterminado y vuelve a intentarlo.",
@@ -1409,6 +1449,11 @@ window.CFTLocales={
     "models.dedupe.running": "Revisando los modelos seleccionados…"
   },
   "pt-BR": {
+    "download.resolving": "Analisando download…",
+    "download.queued": "Adicionado à fila de downloads",
+    "download.cancelled": "Seleção cancelada",
+    "download.failed": "Não foi possível adicionar à fila",
+    "download.partial": "Alguns arquivos não foram adicionados à fila",
     "relay.guide": "Guia",
     "relay.guideTitle": "Abrir o guia de configuração do retransmissor Cloudflare Worker no navegador",
     "relay.guideError": "Não foi possível abrir o guia. Verifique o navegador padrão e tente novamente.",
@@ -1585,6 +1630,11 @@ window.CFTLocales={
     "models.dedupe.running": "A verificar modelos selecionados…"
   },
   "ru": {
+    "download.resolving": "Обработка запроса…",
+    "download.queued": "Добавлено в очередь загрузки",
+    "download.cancelled": "Выбор файлов отменён",
+    "download.failed": "Не удалось добавить в очередь",
+    "download.partial": "Некоторые файлы не добавлены в очередь",
     "relay.guide": "Инструкция",
     "relay.guideTitle": "Открыть в браузере инструкцию по настройке ретранслятора Cloudflare Worker",
     "relay.guideError": "Не удалось открыть инструкцию. Проверьте браузер по умолчанию и повторите попытку.",

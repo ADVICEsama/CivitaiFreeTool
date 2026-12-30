@@ -40,8 +40,23 @@ class _NoRedirect(request.HTTPRedirectHandler):
 
 def _open(cfg, path, timeout, offset=0):
     base, key = settings(cfg)
-    # This route deliberately ignores the direct API's TLS opt-out and proxies.
-    opener = request.build_opener(request.ProxyHandler({}), _NoRedirect())
+    # Only the explicitly configured HTTP proxy; never inherit system proxies
+    # or the direct API's TLS opt-out. The relay key stays inside the HTTPS tunnel.
+    proxies = {}
+    if cfg.get("proxy_enabled"):
+        address = str(cfg.get("proxy_address") or "").strip()
+        if "://" not in address:
+            address = "http://" + address
+        try:
+            proxy = parse.urlsplit(address)
+            if (proxy.scheme not in ("http", "https") or not proxy.hostname or
+                    proxy.port == 0 or proxy.path not in ("", "/") or proxy.query or
+                    proxy.fragment or any(c.isspace() for c in address)):
+                raise ValueError
+        except ValueError:
+            raise RelayError("中转代理地址无效，请检查网络与代理设置") from None
+        proxies["https"] = address.rstrip("/")
+    opener = request.build_opener(request.ProxyHandler(proxies), _NoRedirect())
     req = request.Request(base + path, headers={"User-Agent": "CivitaiFreeTool", "Accept-Encoding": "identity"})
     req.add_unredirected_header("X-Relay-Key", key)
     if offset:

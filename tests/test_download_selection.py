@@ -146,8 +146,28 @@ class DownloadSelectionTests(unittest.TestCase):
             self.assertEqual(t.info['meta']['sd']['hashes'],f['hashes'])
 
     def test_extension_acknowledges_without_waiting_for_choice(self):
-        a=self.api('ask');a.dl_enqueue_url=Mock(return_value={'started':True});a._notify_ext_download_started=Mock()
-        self.assertTrue(a.dl_submit_url('https://civitai.red/models/456')['started']);a.dl.add_task.assert_not_called();a._notify_ext_download_started.assert_called_once()
+        a = self.api('ask')
+        done = threading.Event()
+        events = []
+        def receive(js):
+            events.append(js)
+            if '__extDownloadResult' in js:
+                done.set()
+        a._send_ext_js = receive
+        self.assertTrue(a.dl_submit_url('https://civitai.red/models/456?modelVersionId=123')['started'])
+        for _ in range(100):
+            row = a.get_download_file_choice()
+            if row:
+                break
+            time.sleep(.01)
+        self.assertIsNotNone(row)
+        self.assertFalse(done.is_set())
+        a.dl.add_task.assert_not_called()
+        self.assertTrue(a.respond_download_file_choice(row['id'], [])['ok'])
+        self.assertTrue(done.wait(2))
+        self.assertIn('__extDownloadStarted', events[0])
+        self.assertIn('"cancelled"', events[1])
+        a.dl.add_task.assert_not_called()
 
 
 if __name__=='__main__':unittest.main()

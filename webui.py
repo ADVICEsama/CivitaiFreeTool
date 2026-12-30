@@ -2422,6 +2422,9 @@ class Api:
             self._prefetch_task_cover(task)
             self.dl.add_task(task)
             item.update({"ok": True, "msg": "已加入队列: %s" % (base_name + src_ext), "task_id": task.id})
+        except civitai_relay.RelayError as e:
+            # Relay errors are local explanations, not Civitai account errors.
+            item["msg"] = str(e)[:300]
         except civitai_api.CivitaiError as e:
             item["msg"] = _friendly_api_error(str(e))[:300]
         except Exception as e:
@@ -2429,12 +2432,18 @@ class Api:
         return item
 
     @requires_civitai_key("dict", model_download=True)
-    def dl_enqueue_url(self, url):
-        """强制解析单条 URL 并入队（忽略付费状态，用于「仍要下载」，后台执行）"""
-        state = {"running": True, "total": 1, "done": 0, "items": [], "finished": False}
-        self._parse_state = state
+    def dl_enqueue_url(self, url, _extension=False):
+        """后台入队。扩展请求独立回报结果，不覆盖手动批量解析的轮询状态。"""
+        if not _extension:
+            state = {"running": True, "total": 1, "done": 0, "items": [], "finished": False}
+            self._parse_state = state
 
         def work():
+            if _extension:
+                # Both events run on the same worker, never on the bridge HTTP thread.
+                self._notify_ext_download_started()
+                self._notify_ext_download_result(self._enqueue_one(url))
+                return
             item = self._enqueue_one(url)
             state["items"].append(item)
             state["done"] += 1
@@ -2448,7 +2457,9 @@ class Api:
     def dl_enqueue_url_sync(self, url):
         """Legacy synchronous caller; extension endpoint uses dl_submit_url to avoid timeout."""
         item = self._enqueue_one(url)
-        if item.get("ok"): self._notify_ext_download_started()
+        if item.get("ok"):
+            self._notify_ext_download_started()
+            self._notify_ext_download_result(item)
         return item
 
     @requires_civitai_key("dict", model_download=True)
@@ -2456,19 +2467,40 @@ class Api:
         """Extension bridge acknowledges submission immediately; selection continues in CFT."""
         try: self._download_api().resolve_url(url)
         except Exception: return {"ok": False, "msg": "不是有效的 Civitai 模型链接"}
-        result = self.dl_enqueue_url(url)
-        if result.get("started"): self._notify_ext_download_started()
-        return {"ok": bool(result.get("started")), "started": bool(result.get("started")),
+        result = self.dl_enqueue_url(url, _extension=True)
+        if not result.get("started"):
+            return {**result, "ok": False}
+        return {"ok": True, "started": True,
                 "msg": "已提交解析，请在 CivitaiFreeTool 下载管理选择文件或查看结果"}
 
+    def _notify_ext_download_started(self):
+        self._send_ext_js("window.__extDownloadStarted && window.__extDownloadStarted()")
+
+    def _notify_ext_download_result(self, item):
+        # Never pass the submitted URL, task metadata or raw network diagnostics to JS.
+        failed = next((r for r in item.get("items") or [item] if not r.get("ok")), None)
+        status = "queued"
+        reason = ""
+        if failed is not None:
+            status = "cancelled" if failed.get("cancelled") else "partial" if item.get("ok") else "failed"
+            message = str(failed.get("msg") or "").partition("\n")[0]
+            if message.startswith(("中转", "自建中转", "无法连接自建中转", "请从链接中移除密钥",
+                                   "模型没有", "指定文件", "下载链接的文件", "该版本没有", "无下载链接",
+                                   "连接 Civitai", "无法解析 civitai.com", "被 Civitai", "API Key 无效",
+                                   "SSL 证书验证失败")):
+                reason = message[:120]
+            elif message.startswith("HTTP ") and message[5:8].isdigit():
+                reason = message[:120] if self.cfg.get("relay_enabled") else message[:8]
+        self._send_ext_js("window.__extDownloadResult && window.__extDownloadResult(%s,%s)" %
+                          (json.dumps(status), json.dumps(reason)))
+
     @staticmethod
-    def _notify_ext_download_started():
-        """入队成功后通知前端自动切到「下载管理」页（pywebview evaluate_js，失败静默）"""
+    def _send_ext_js(script):
         try:
             import webview as _wv
             for w in _wv.windows:
                 try:
-                    w.evaluate_js("window.__extDownloadStarted && window.__extDownloadStarted()")
+                    w.evaluate_js(script)
                 except Exception:
                     pass
         except Exception:

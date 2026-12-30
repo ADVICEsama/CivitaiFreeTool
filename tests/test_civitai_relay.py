@@ -65,6 +65,54 @@ class RelayTests(unittest.TestCase):
         self.assertFalse(self.app.rp_start([]))
         self.assertFalse(relay.uses_relay(self.cfg, "https://huggingface.co/file"))
 
+    def test_proxy_is_explicit_for_health_metadata_and_file(self):
+        self.cfg.update(proxy_enabled=False, proxy_address="127.0.0.1:7897")
+        self.opener.open.side_effect = [
+            response(b"ok", **{"X-Relay-Authenticated": "1"}),
+            response(b"ok", **{"X-Relay-Authenticated": "1"}),
+            response(self.version()), response(self.data)]
+        with patch.object(relay.request, "ProxyHandler") as handler:
+            relay.check(self.cfg)
+            handler.assert_called_once_with({})
+            self.cfg["proxy_enabled"] = True
+            relay.check(self.cfg)
+            self.cfg["proxy_address"] = "http://127.0.0.1:7897"
+            self.app._download_api().get_model_version(2)
+            self.dl._download_once(self.task)
+            self.assertEqual([c.args[0] for c in handler.call_args_list[1:]],
+                             [{"https": "http://127.0.0.1:7897"}] * 3)
+        self.assertEqual(self.file.read_bytes(), self.data)
+
+    def test_invalid_proxy_does_not_fall_back_to_direct(self):
+        for address in ("", "127.0.0.1:99999", "socks5://localhost:1234", "http://host/a"):
+            with self.assertRaises(relay.RelayError):
+                relay.check(dict(self.cfg, proxy_enabled=True, proxy_address=address))
+        self.opener.open.assert_not_called()
+
+    def test_extension_real_queue_result_is_independent_of_other_submissions(self):
+        manual = self.app._parse_state = {"running": True}
+        pending, events = [], []
+        self.app._send_ext_js = events.append
+        with patch("webui.threading.Thread") as thread:
+            thread.side_effect = lambda target, **kw: Mock(start=lambda: pending.append(target))
+            for _ in range(3):
+                self.assertTrue(self.app.dl_submit_url(self.url)["started"])
+        self.assertEqual(events, [])
+        self.opener.open.side_effect = [OSError(self.cfg["relay_key"]),
+                                        HTTPError("", 429, "", {}, None), response(self.version())]
+        for run in reversed(pending):
+            run()
+        self.assertIs(self.app._parse_state, manual)
+        self.assertEqual(len(events), 6)
+        self.assertTrue(all("__extDownloadStarted" in js for js in events[::2]))
+        self.assertIn('"failed"', events[1])
+        self.assertIn("无法连接自建中转", json.loads("[" + events[1].split("(", 1)[1][:-1] + "]")[1])
+        self.assertIn("HTTP 429", events[3])
+        self.assertIn('"queued"', events[5])
+        self.assertNotIn(self.cfg["relay_key"], str(events))
+        self.assertNotIn(self.url, str(events))
+        self.app.dl.add_task.assert_called_once()
+
     def test_credentials_and_endpoint(self):
         for values in [dict(relay_url=u) for u in ("http://relay.example.com", "https://user@relay.example.com",
                        "https://example.com?key=a", "https://example.com/path")] + [
