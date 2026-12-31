@@ -29,7 +29,7 @@ def inspect(task):
         raise ValueError('任务缺少有效的官方 SHA256，不能确认关联来源')
     if not task.dest_dir or not task.filename or os.path.basename(task.filename) != task.filename:
         raise ValueError('任务文件名或目录无效')
-    path = os.path.abspath(os.path.join(task.dest_dir, task.filename))
+    path = os.path.abspath(task.output_path)
     if os.path.islink(path) or not os.path.isfile(path):
         raise ValueError('下载文件不存在或已移动；不关联残留 .part 文件')
     before = os.stat(path)
@@ -50,8 +50,10 @@ def inspect(task):
     if not str(mid or '').isdigit() or not str(vid or '').isdigit():
         raise ValueError('任务未保留明确的 C站模型与版本信息，不能猜测绑定')
     actual = sha.hexdigest()
+    if task.info.get('quarantine') and actual != task.actual_sha256:
+        raise ValueError('隔离文件已变化，不能关联')
     version = info.get('version') or {}
-    return {'ok': True, 'path': path, 'filename': task.filename, 'bytes': before.st_size,
+    return {'ok': True, 'path': path, 'filename': os.path.basename(path), 'bytes': before.st_size,
             'actual_sha256': actual, 'expected_sha256': expected,
             'model_id': int(mid), 'version_id': int(vid), 'file_id': (task.info or {}).get('fileId'),
             'model_name': info.get('name', ''), 'version_name': version.get('name', '') if isinstance(version,dict) else str(version),

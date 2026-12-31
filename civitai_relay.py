@@ -171,13 +171,22 @@ def open_file(cfg, task, offset, timeout):
 
 
 def file_size(response, offset):
+    """Validate the entire requested suffix before either transport opens a writer."""
+    headers = response.headers
+    value = headers.get("Content-Length")
+    if value is not None and not re.fullmatch(r"[0-9]+", str(value)):
+        raise RelayError("文件长度无效")
+    length = int(value) if value is not None else None
+    if length == 0:
+        raise RelayError("文件为空，已停止下载")
     if response.status == 200:
-        return int(response.headers.get("Content-Length") or 0)
-    span = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
-    if response.status != 206 or not span:
-        raise RelayError("中转未提供有效的续传范围")
+        if headers.get("Content-Range") is not None:
+            raise RelayError("完整响应不应包含分段范围")
+        return length or 0
+    span = re.fullmatch(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)", headers.get("Content-Range", ""), re.I)
+    if response.status != 206 or not offset or not span:
+        raise RelayError("未请求分段或续传范围无效")
     start, end, total = map(int, span.groups())
-    length = response.headers.get("Content-Length")
-    if start != offset or not start <= end < total or (length and int(length) != end-start+1):
-        raise RelayError("中转续传范围不匹配，已停止写入")
+    if start != offset or start > end or end != total - 1 or (length is not None and length != total - start):
+        raise RelayError("续传范围不匹配，已停止写入")
     return total

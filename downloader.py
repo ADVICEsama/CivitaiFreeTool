@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 """并发下载器：队列、断点续传、进度、SHA256 校验、任务持久化"""
 import hashlib
+import itertools
 import json
 import os
 import queue
+import re
+import stat
 import threading
 import time
 import uuid
@@ -23,6 +26,63 @@ ST_DONE = "done"
 ST_PAUSED = "paused"
 ST_ERROR = "error"
 ST_CANCELED = "canceled"
+
+
+class DownloadIntegrityError(Exception):
+    """Do not retry a rejected response or an unsafe file operation as a network error."""
+
+
+def _path_key(path):
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _move_new(src, dest):
+    """Atomic publication without overwriting a file created after our last check."""
+    if os.name == "nt":
+        os.rename(src, dest)  # Windows rename fails if the target exists.
+    else:
+        os.link(src, dest)
+        os.unlink(src)
+
+
+def _isolate(part, suffix):
+    for n in range(1000):
+        target = part + (f".{n}" if n else "") + suffix
+        try:
+            _move_new(part, target)
+            return target
+        except FileExistsError:
+            continue
+    raise DownloadIntegrityError("临时文件重名过多，已停止保存")
+
+
+def _stamp(path):
+    s = os.stat(path, follow_symlinks=False) if isinstance(path, str) else os.fstat(path.fileno())
+    if not stat.S_ISREG(s.st_mode) or s.st_nlink != 1:
+        raise DownloadIntegrityError("文件不是独立的普通文件，已停止写入")
+    return s.st_dev, s.st_ino, s.st_mtime_ns, s.st_size
+
+
+def _sha256(path, pause, cancel):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(CHUNK), b""):
+            if cancel.is_set() or pause.is_set():
+                return None
+            h.update(block)
+    return h.hexdigest()
+
+
+def _names(filename, info):
+    """Keep the requested name first; disambiguate before the model extension."""
+    yield filename
+    stem, ext = os.path.splitext(filename)
+    ident = str(info.get("fileId") or info.get("version_id") or "")
+    if ident.isdecimal() and len(ident) <= 20:
+        yield f"{stem} ({ident}){ext}"
+    for n in itertools.count(2):
+        if str(n) != ident:
+            yield f"{stem} ({n}){ext}"
 
 
 class DownloadTask:
@@ -48,8 +108,20 @@ class DownloadTask:
         self.finished_at = None
         self._last_notified_status = self.status
         self._partial_path = None
+        self._resume = None
+        self._integrity_error = False
         self._removed = False
         self.partial_cleanup_error = ''
+
+    @property
+    def output_path(self):
+        name = self.filename
+        if self.verification_status == "mismatch" and "quarantine" in self.info:
+            bad = self.info["quarantine"]
+            if not re.fullmatch(re.escape(name) + r"\.part(?:\.[0-9]+)?\.bad", bad):
+                raise ValueError("隔离文件名无效")
+            name = bad
+        return os.path.join(self.dest_dir, name)
 
     def to_dict(self):
         return {
@@ -85,7 +157,10 @@ class DownloadTask:
         t._last_notified_status = t.status
         # Restored terminal records are not fresh completion events.
         t._metadata_started = t.status == ST_DONE
-        if t.downloaded and t.dest_dir:
+        if "quarantine" in t.info:
+            # Reject malformed records here, before the history writer uses the path.
+            _ = t.output_path
+        if t.downloaded and t.dest_dir and t.status != ST_DONE and not t.info.get("quarantine"):
             t._partial_path = os.path.abspath(os.path.join(t.dest_dir, t.filename)) + '.part'
         return t
 
@@ -114,6 +189,11 @@ class Downloader:
     # ---------- 任务管理 ----------
     def add_task(self, task):
         with self._lock:
+            # Reserve distinct known versions before either one starts. The global
+            # destination may still change; the worker rechecks ownership on disk.
+            if any(os.path.normcase(t.filename) == os.path.normcase(task.filename)
+                   for t in self.tasks):
+                self._reserve_name(task, self._resolve_dest(task), enqueue=True)
             self.tasks.append(task)
             self._pause_events[task.id] = threading.Event()
             self._cancel_events[task.id] = threading.Event()
@@ -184,13 +264,15 @@ class Downloader:
             task.partial_cleanup_error = '临时文件清理失败（占用或权限），请在所在目录核对'
 
     def pause_task(self, task):
-        ev = self._pause_events.get(task.id)
-        if ev:
-            ev.set()
-        if task.status in (ST_PENDING, ST_DOWNLOADING, ST_RETRYING):
+        with self._lock:
+            if task.status not in (ST_PENDING, ST_DOWNLOADING, ST_RETRYING):
+                return
+            ev = self._pause_events.get(task.id)
+            if ev:
+                ev.set()
             task.status = ST_PAUSED
             task.speed = 0.0
-            self._notify(task)
+        self._notify(task)
 
     def resume_task(self, task):
         # 仅当没有 worker 正在写该文件时恢复，避免双写 .part
@@ -307,7 +389,7 @@ class Downloader:
         self.history[task.id] = {
             **previous,
             "id": task.id, "filename": task.filename, "dest_dir": task.dest_dir,
-            "file_path": os.path.join(task.dest_dir, task.filename),
+            "file_path": task.output_path,
             "status": task.status, "downloaded": task.downloaded, "total": task.total,
             "error": task.error, "created_at": task.created_at, "updated_at": task.updated_at,
             "finished_at": task.finished_at,
@@ -432,7 +514,7 @@ class Downloader:
 
         为什么需要：C 站文件要经代理节点下载，节点/线路抽风会随时掐断 TLS 连接
         （SSL EOF / 连接超时），单次失败就报错会白扔掉已经下好的几百 MB。
-        每次重试都由 _download_once 从 .part 现有大小续传（Range），不重下。
+        只有能核实来源或最终哈希的分片才可以从断点续传。
         """
         # 落地目录在「下载开始这一刻」决定：任务没显式指定时用当前全局目标，
         # 而不是入队时的旧值 —— 否则用户入队后再选文件夹就不生效（实测踩过）。
@@ -451,7 +533,7 @@ class Downloader:
             self._notify(task)
             task._relay_wait = 0
             self._download_once(task)
-            if task.status in (ST_DONE, ST_CANCELED, ST_PAUSED):
+            if task._integrity_error or task.status in (ST_DONE, ST_CANCELED, ST_PAUSED):
                 return
             err = task.error or ""
             # 重试无意义的错误：HTTP 状态错误（403/404/416…）、C 站限制、证书错误、哈希不符
@@ -486,83 +568,167 @@ class Downloader:
                       % (attempts, (task.error or "")[:120]))
         self._notify(task)
 
+    def _reserve_name(self, task, folder, enqueue=False):
+        """Under _lock, reserve against queued versions or actual partial owners."""
+        occupied = set()
+        if enqueue:
+            for other in self.tasks:
+                if other.status == ST_DONE:
+                    continue
+                if task.expected_sha256 and other.expected_sha256:
+                    different = task.expected_sha256.lower() != other.expected_sha256.lower()
+                else:
+                    different = task.url != other.url or task.info.get("fileId") != other.info.get("fileId")
+                if different:
+                    directory = other.dest_dir if other.id in self._active_ids else self._resolve_dest(other)
+                    occupied.add(_path_key(os.path.join(directory, other.filename)))
+        else:
+            occupied.update(v for k, v in self._active_paths.items() if k != task.id)
+            occupied.update(_path_key(t._partial_path[:-5]) for t in self.tasks
+                            if t is not task and t._partial_path and t.status != ST_DONE)
+        for name in _names(task.filename, task.info):
+            if _path_key(os.path.join(folder, name)) not in occupied:
+                task.filename = name
+                return
+
+    @staticmethod
+    def _interrupted(task, pause, cancel):
+        if cancel.is_set() or task._removed:
+            task.status = ST_CANCELED
+        elif pause.is_set():
+            task.status = ST_PAUSED
+        else:
+            return False
+        task.speed = 0
+        return True
+
+    def _commit_download(self, task, tmp, pause, cancel):
+        """One commit barrier for complete parts, direct transfers and the relay."""
+        if self._interrupted(task, pause, cancel):
+            return
+        stamp = _stamp(tmp)
+        size = stamp[-1]
+        if not size or size != task.downloaded or (task.total and size != task.total):
+            raise DownloadIntegrityError("临时文件长度异常，未生成模型文件")
+        expected = task.expected_sha256.strip().lower()
+        if expected:
+            try:
+                digest = _sha256(tmp, pause, cancel)
+            except OSError as e:
+                raise DownloadIntegrityError("无法校验临时文件，已保留分片") from e
+            if self._interrupted(task, pause, cancel):
+                return
+            if not digest or _stamp(tmp) != stamp:
+                raise DownloadIntegrityError("校验期间文件已变化，未生成模型文件")
+            task.actual_sha256 = digest
+            if digest != expected:
+                with self._lock:
+                    if self._interrupted(task, pause, cancel):
+                        return
+                    bad = _isolate(tmp, ".bad")
+                    task._partial_path = None
+                    task.info["quarantine"] = os.path.basename(bad)
+                    task.verification_status = "mismatch"
+                raise DownloadIntegrityError("SHA256 校验失败，文件已隔离，未生成模型文件")
+            task.verification_status = "verified"
+
+        # Never hash a large file while holding the queue lock. Re-check both
+        # identities under the lock; even an external race cannot replace a target.
+        for name in _names(task.filename, task.info):
+            dest = os.path.join(task.dest_dir, name)
+            matched = None
+            if os.path.lexists(dest):
+                if not expected:
+                    continue
+                try:
+                    before = _stamp(dest)
+                    if before[-1] != size or _sha256(dest, pause, cancel) != expected:
+                        if self._interrupted(task, pause, cancel):
+                            return
+                        continue
+                    matched = before
+                except (OSError, DownloadIntegrityError):
+                    continue
+            with self._lock:
+                if self._interrupted(task, pause, cancel):
+                    return
+                key = _path_key(dest)
+                if any(k != task.id and v == key for k, v in self._active_paths.items()):
+                    continue
+                if _stamp(tmp) != stamp:
+                    raise DownloadIntegrityError("提交前文件已变化，已停止保存")
+                if matched is not None:
+                    if _stamp(dest) != matched:
+                        continue
+                    os.unlink(tmp)
+                else:
+                    try:
+                        _move_new(tmp, dest)
+                    except FileExistsError:
+                        continue
+                task.filename = name
+                task._partial_path = task._resume = None
+                task.total = size
+                task.status = ST_DONE
+                task.progress = 100.0
+                task.speed = 0
+                return
+
     def _download_once(self, task):
-        """单次下载尝试（从 .part 断点续传；失败交给 _download_impl 的重试包装）。"""
-        task.error = ""
+        """A range requires a verifiable final hash or our own unchanged, strong-ETag part."""
+        task.error = task.actual_sha256 = ""
+        task._integrity_error = False
+        task.verification_status = "unverified"
+        task.info.pop("quarantine", None)
         self._notify(task)
-        dest = os.path.join(task.dest_dir, task.filename)
-        tmp = dest + ".part"
         cfg = dict(self.cfg)
         relay = civitai_relay.uses_relay(cfg, task.url)
-        os.makedirs(task.dest_dir, exist_ok=True)
-        pause_ev = self._pause_events.get(task.id, threading.Event())
-        cancel_ev = self._cancel_events.get(task.id, threading.Event())
-
-        if cancel_ev.is_set() or getattr(task,'_removed',False):
-            task.status=ST_CANCELED;task.speed=0;self._notify(task);return
-
-        start_byte = 0
-        if os.path.exists(tmp):
-            start_byte = os.path.getsize(tmp)
-            task._partial_path = os.path.abspath(tmp)
-        task.downloaded = start_byte
-        # 收尾被掐断（数据其实已收全：字节数已达 Content-Length）→ 不重试也不发 416 请求，直接收尾
-        if relay and start_byte and not task.expected_sha256:
-            # Without a hash, never splice an unverified partial into a fresh response.
-            start_byte = task.downloaded = 0
-        if start_byte and task.total and start_byte >= task.total:
-            if task.expected_sha256:
-                try:
-                    h = hashlib.sha256()
-                    with open(tmp, "rb") as f:
-                        for b in iter(lambda: f.read(CHUNK), b""):
-                            if cancel_ev.is_set():
-                                task.status=ST_CANCELED;self._notify(task);return
-                            if pause_ev.is_set():
-                                task.status=ST_PAUSED;self._notify(task);return
-                            h.update(b)
-                    task.actual_sha256 = h.hexdigest()
-                    task.verification_status = "verified" if task.actual_sha256 == task.expected_sha256.strip().lower() else "mismatch"
-                    if task.verification_status == "mismatch":
-                        task.status = ST_ERROR
-                        if relay:
-                            os.replace(tmp, tmp + ".bad")
-                            task.error = "SHA256 校验失败，未生成模型文件"
-                        else:
-                            task.error = "SHA256 校验失败（文件已保留；可能为 C 站哈希不匹配或下载不完整）"
-                        self._notify(task)
-                        return
-                except OSError:
-                    if relay:
-                        task.status, task.error = ST_ERROR, "中转错误：无法校验临时文件"
-                        self._notify(task)
-                        return
-                    pass
-            if cancel_ev.is_set() or pause_ev.is_set():
-                task.status=ST_CANCELED if cancel_ev.is_set() else ST_PAUSED;self._notify(task);return
-            try:
-                os.replace(tmp, dest)
-            except OSError:
-                task.status, task.error = ST_ERROR, "临时文件无法保存，请检查目录权限"
-                self._notify(task)
-                return
-            task.status = ST_DONE
-            task.progress = 100.0
-            task.speed = 0.0
-            self._notify(task)
-            return
-
-        t0 = time.time()
+        pause = self._pause_events.get(task.id, threading.Event())
+        cancel = self._cancel_events.get(task.id, threading.Event())
         try:
+            if self._interrupted(task, pause, cancel):
+                return
+            with self._lock:
+                self._reserve_name(task, task.dest_dir)
+                dest = os.path.join(task.dest_dir, task.filename)
+                if task.id in self._active_ids:
+                    self._active_paths[task.id] = _path_key(dest)
+            tmp = dest + ".part"
+            os.makedirs(task.dest_dir, exist_ok=True)
+            part = _stamp(tmp) if os.path.lexists(tmp) else None
+            offset = part[-1] if part else 0
+            known_total = task.total
+            if task.expected_sha256 and not re.fullmatch("[a-fA-F0-9]{64}", task.expected_sha256.strip()):
+                raise DownloadIntegrityError("SHA256 无效，已停止下载")
+            if offset and task.expected_sha256 and offset == known_total:
+                task.downloaded = offset
+                self._commit_download(task, tmp, pause, cancel)
+                return
+
+            # Validators are deliberately process-local. Never trust an orphaned
+            # prefix, a weak ETag or a validator from another URL/file.
+            validator = None
+            prior = task._resume
+            owned = prior is not None and prior[:3] == (task.url, part, known_total)
+            if offset and not task.expected_sha256:
+                validator = prior[3] if owned and not relay else None
+                if not validator:
+                    offset = 0
+            if known_total and offset >= known_total:
+                offset = 0
+                validator = None
+            task.downloaded = offset
             timeout = int(cfg.get("download_timeout", 300))
             if relay:
-                response = civitai_relay.open_file(cfg, task, start_byte, timeout)
+                response = civitai_relay.open_file(cfg, task, offset, timeout)
             else:
                 headers = {"User-Agent": "Mozilla/5.0 (CivitaiFreeTool)"}
                 if cfg.get("api_key"):
                     headers["Authorization"] = "Bearer " + cfg["api_key"]
-                if start_byte:
-                    headers["Range"] = "bytes=%d-" % start_byte
+                if offset:
+                    headers["Range"] = "bytes=%d-" % offset
+                    if validator:
+                        headers["If-Range"] = validator
                 req = urllib.request.Request(task.url, headers=headers)
                 opener = civitai_api.build_opener(
                     cfg.get("proxy_address") if cfg.get("proxy_enabled") else None,
@@ -570,105 +736,81 @@ class Downloader:
                 )
                 response = opener.open(req, timeout=timeout)
             with response as resp:
-                # C 站限制（Early Access/付费/需登录）会把下载重定向到模型网页 → 提前失败
-                _ct = (resp.headers.get("Content-Type") or "").lower()
-                if "text/html" in _ct or "application/json" in _ct:
-                    task.status = ST_ERROR
-                    task.error = "暂不可下载（C 站限制 / Early Access，可能需购买或等待免费，可加入待办）"
-                    self._notify(task)
-                    return
-                total = task.total or 0
-                try:
-                    total = int(resp.headers.get("Content-Length", 0)) + (start_byte if resp.status == 206 else 0)
-                except Exception:
-                    pass
-                if relay:
-                    total = civitai_relay.file_size(resp, start_byte)
+                content_type = (resp.headers.get("Content-Type") or "").lower()
+                if "text/html" in content_type or "application/json" in content_type:
+                    raise DownloadIntegrityError("暂不可下载（C 站限制 / Early Access，可能需购买或等待免费，可加入待办）")
+                total = civitai_relay.file_size(resp, offset)
+                etag = resp.headers.get("ETag", "")
+                if resp.status == 206:
+                    if (known_total and total != known_total) or (validator and validator != etag):
+                        task._resume = None
+                        raise DownloadIntegrityError("续传文件已变化，已停止写入")
+                else:
+                    offset = 0  # Full 200, including servers which ignored Range.
                     if not total and not task.expected_sha256:
-                        raise civitai_relay.RelayError("中转缺少文件大小与校验信息")
-                # 服务器忽略 Range 返回 200：从头下载
-                if resp.status != 206 and start_byte:
-                    start_byte = 0
-                    task.downloaded = 0
-                    task.total = total
-                task.total = total
-                mode = "ab" if (resp.status == 206 and start_byte) else "wb"
-                with open(tmp, mode) as f:
-                    task._partial_path = os.path.abspath(tmp)
-                    last = time.time()
-                    last_bytes = start_byte
-                    while True:
-                        if cancel_ev.is_set():
-                            task.status = ST_CANCELED
-                            self._notify(task)
-                            return
-                        if pause_ev.is_set():
-                            task.status = ST_PAUSED
-                            self._notify(task)
-                            return
-                        chunk = resp.read(CHUNK)
-                        if not chunk:
-                            break
-                        f.write(chunk)
-                        task.downloaded += len(chunk)
-                        now = time.time()
-                        if now - last >= 0.5:
-                            task.speed = (task.downloaded - last_bytes) / (now - last)
-                            last, last_bytes = now, task.downloaded
-                        if total:
-                            task.progress = min(100.0, task.downloaded * 100.0 / total)
-                        self._notify(task)
-                # 静默断流检测：有 Content-Length 但实际字节数不足 = 连接被掐断（不是下载完成）
-                # ——不补这一刀的话，截断文件会被当作「下载完成」直接去校验，报「SHA256 校验失败」且不重试
-                if relay and (not task.downloaded or (total and task.downloaded > total)):
-                    raise civitai_relay.RelayError("中转文件长度异常")
-                if total and task.downloaded < total:
-                    raise IOError("连接提前结束（%d / %d 字节），网络中断"
-                                  % (task.downloaded, total))
-            # 下载完成：校验哈希（期间响应暂停/取消）
-            if task.expected_sha256:
-                h = hashlib.sha256()
-                with open(tmp, "rb") as f:
-                    while True:
-                        if cancel_ev.is_set():
-                            task.status = ST_CANCELED
-                            self._notify(task)
-                            return
-                        if pause_ev.is_set():
-                            task.status = ST_PAUSED
-                            self._notify(task)
-                            return
-                        b = f.read(CHUNK)
-                        if not b:
-                            break
-                        h.update(b)
-                task.actual_sha256 = h.hexdigest()
-                task.verification_status = "verified" if task.actual_sha256 == task.expected_sha256.strip().lower() else "mismatch"
-                if task.verification_status == "mismatch":
-                    if relay:
-                        task.status = ST_ERROR
-                        task.error = "SHA256 校验失败，未生成模型文件"
-                        os.replace(tmp, tmp + ".bad")
-                        self._notify(task)
-                        return
-                    # 校验失败：保留文件（可能是 C 站 CDN 哈希不匹配而非损坏），重命名为最终名
-                    try:
-                        os.replace(tmp, dest)
-                    except OSError:
-                        pass
-                    task.status = ST_ERROR
-                    task.error = "SHA256 校验失败（文件已保留；可能为 C 站哈希不匹配或下载不完整）"
-                    self._notify(task)
+                        raise DownloadIntegrityError("缺少文件大小与校验信息，已停止下载")
+                if self._interrupted(task, pause, cancel):
                     return
-            os.replace(tmp, dest)
-            task.status = ST_DONE
-            task.progress = 100.0
-            task.speed = 0.0
-            self._notify(task)
+                if part and _stamp(tmp) != part:
+                    raise DownloadIntegrityError("下载前分片已变化，已停止写入")
+                if not offset and part:
+                    # Only discard this attempt's own superseded bytes. Repeated
+                    # retries must not leave a full-size stale file on each retry.
+                    if owned:
+                        os.unlink(tmp)
+                    else:
+                        _isolate(tmp, ".stale")
+                    task._partial_path = None
+                task.total, task.downloaded = total, offset
+                task._resume = None
+                resume_tag = (not relay and not task.expected_sha256 and
+                              re.fullmatch(r'"[!#-~]*"', etag))
+                written = None
+                try:
+                    with open(tmp, "r+b" if offset else "xb") as f:
+                        if offset:
+                            if _stamp(f) != part:
+                                raise DownloadIntegrityError("续传分片已变化，已停止写入")
+                            f.seek(offset)
+                        task._partial_path = os.path.abspath(tmp)
+                        written = _stamp(f)[:2]
+                        last, last_bytes = time.time(), offset
+                        while not self._interrupted(task, pause, cancel):
+                            chunk = resp.read(CHUNK)
+                            if not chunk:
+                                break
+                            if total and task.downloaded + len(chunk) > total:
+                                raise DownloadIntegrityError("下载数据超过声明长度，已停止写入")
+                            f.write(chunk)
+                            task.downloaded += len(chunk)
+                            now = time.time()
+                            if now - last >= 0.5:
+                                task.speed = (task.downloaded - last_bytes) / (now - last)
+                                last, last_bytes = now, task.downloaded
+                            if total:
+                                task.progress = min(100.0, task.downloaded * 100.0 / total)
+                            self._notify(task)
+                finally:
+                    # Windows can defer mtime updates until the writer closes.
+                    if written and 0 < task.downloaded < total:
+                        current = _stamp(tmp)
+                        if current[:2] == written and current[-1] == task.downloaded:
+                            task._resume = (task.url, current, total, etag if resume_tag else None)
+                if self._interrupted(task, pause, cancel):
+                    return
+                if _stamp(tmp)[:2] != written:
+                    raise DownloadIntegrityError("下载期间文件已变化，未生成模型文件")
+                if total and task.downloaded < total:
+                    raise IOError("连接提前结束（%d / %d 字节），网络中断" % (task.downloaded, total))
+            self._commit_download(task, tmp, pause, cancel)
+        except DownloadIntegrityError as e:
+            task.status, task.error = ST_ERROR, str(e)
+            task._integrity_error = True
         except civitai_relay.RelayError as e:
             task.status = ST_ERROR
             task._relay_wait = e.retry_after
-            task.error = str(e) if e.status else "中转错误：" + str(e)
+            task.error = str(e) if e.status else ("中转错误：" if relay else "下载错误：") + str(e)
+            task._integrity_error = not e.status
         except urllib.error.HTTPError as e:
             task.status = ST_ERROR
             task.error = "HTTP %d: %s" % (e.code, e.reason)
