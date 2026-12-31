@@ -61,6 +61,24 @@ class BridgeTest(unittest.TestCase):
     def setUp(self):
         type(self).received.clear()
 
+    def test_ack_is_not_enqueue_and_status_check_never_replays(self):
+        import uuid
+        from unittest.mock import patch
+        receipt = str(uuid.uuid4())
+        body = {"url": "https://civitai.com/models/30", "receipt": receipt}
+        with patch.object(browser_bridge, "_handler", return_value={"ok": True, "started": True}) as submit:
+            for _ in range(2):
+                self.assertEqual(req("/api/download", "POST", body)[1]["state"], "pending")
+            submit.assert_called_once()
+            browser_bridge.finish_submission(receipt, {"ok": False, "msg": "HTTP 503"})
+            unknown = str(uuid.uuid4())
+            status, data = req("/api/download", "POST", {"check": [receipt, unknown]})
+            self.assertEqual(status, 200)
+            self.assertEqual(data["states"], {receipt: "failed", unknown: "unknown"})
+            self.assertEqual(req("/api/download", "POST", body)[1]["state"], "failed")
+            self.assertEqual(req("/api/download", "POST", {**body, "check": [receipt]})[0], 400)
+            submit.assert_called_once()
+
     def test_health(self):
         st, d = req("/api/health")
         self.assertEqual(st, 200)

@@ -346,11 +346,14 @@ class CivitaiFreeGUI(tk.Tk):
                         dest_dir=self.cfg.get("download_dir") or "downloads/models",
                         filename=fname,
                         expected_sha256=hashes.get("SHA256") or "",
-                        info={"modelName": model_name,
+                        info={"modelName": model_name, "source": "civitai", "fileId": f.get("id"),
+                              "model_id": model_id or version.get("modelId"),
+                              "version_id": version.get("id") or version_id,
                               "versionName": version.get("name", ""), "url": u,
                               "meta": meta},
                     )
-                    dl.add_task(task)
+                    if dl.add_task(task) is False:
+                        raise OSError(dl.persistence_error)
                     added += 1
                     yield ("ok", u, "已加入: %s" % fname)
                 except civitai_api.CivitaiError as e:

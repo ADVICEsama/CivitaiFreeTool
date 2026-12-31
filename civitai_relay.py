@@ -6,6 +6,20 @@ from urllib import error, parse, request
 from civitai_api import CivitaiAPI, CivitaiError
 
 
+def retry_after_seconds(value):
+    """Parse either form of Retry-After. Never block a worker indefinitely."""
+    from email.utils import parsedate_to_datetime
+    import math
+    import time
+    value = str(value or "").strip()
+    if re.fullmatch(r"[0-9]{1,9}", value):
+        return min(300, max(1, int(value)))
+    try:
+        return min(300, max(1, math.ceil(parsedate_to_datetime(value).timestamp() - time.time())))
+    except (ValueError, TypeError, OverflowError, OSError):
+        return 0
+
+
 class RelayError(CivitaiError):
     def __init__(self, message, status=None, retry_after=0):
         super().__init__(message)
@@ -68,9 +82,9 @@ def _open(cfg, path, timeout, offset=0):
         exc.close()
         reason = {401: "请检查 Worker 的 Civitai 授权", 403: "中转口令错误或没有访问权限",
                   404: "模型、版本或接口不存在", 416: "续传范围无效", 429: "请求频繁，请稍后重试"}
-        wait = int(delay) if re.fullmatch("[0-9]{1,6}", delay) else 5
+        wait = retry_after_seconds(delay) or (5 if exc.code == 429 else 0)
         raise RelayError("HTTP %d: %s" % (exc.code, reason.get(exc.code, "中转请求失败")),
-                         exc.code, max(1, wait) if exc.code == 429 else 0) from None
+                         exc.code, wait) from None
     except OSError:
         raise RelayError("无法连接自建中转，请检查地址、证书和网络", retry_after=3) from None
     except ValueError:

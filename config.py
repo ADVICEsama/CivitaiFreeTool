@@ -380,10 +380,22 @@ def _save_json_atomic(path, value):
             if os.path.exists(path):
                 try:
                     with open(path, "r", encoding="utf-8") as previous:
-                        json.load(previous)
-                    shutil.copyfile(path, path + ".bak")
+                        prior = json.load(previous)
+                    if isinstance(value, list) and not isinstance(prior, list):
+                        raise ValueError("invalid queue snapshot")
                 except (OSError, ValueError):
-                    pass
+                    # Never copy a corrupt queue over its good backup, or
+                    # silently replace two unreadable copies with an empty list.
+                    if isinstance(value, list):
+                        with open(path + ".bak", "r", encoding="utf-8") as backup:
+                            if not isinstance(json.load(backup), list):
+                                return False
+                else:
+                    try:
+                        shutil.copyfile(path, path + ".bak")
+                    except OSError:
+                        if isinstance(value, list):
+                            raise
             os.replace(temp_path, path)
             temp_path = None
         return True

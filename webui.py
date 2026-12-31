@@ -216,10 +216,6 @@ class Api:
         if enable_detected_proxy(self.cfg):config.save(self.cfg)
         self.api = self._new_api()
         self.dl = downloader.Downloader(self.cfg, on_update=self._on_dl_update)
-        # 浏览器桥：Chrome 扩展一键下载当前页面（127.0.0.1 本地 HTTP，静默失败）
-        browser_bridge.set_download_handler(self.dl_submit_url)
-        browser_bridge.set_api(self)     # 浏览器模式：/api/rpc 的方法调用目标
-        browser_bridge.start(version=APP_VERSION)
         self._dl_asked_move = set()   # 本次会话已询问过移动的任务 id
         self.lock = threading.Lock()
         # 模型管理
@@ -244,6 +240,10 @@ class Api:
         self._rp_stop_ev = threading.Event()
         # 所有回调依赖都初始化后再恢复。重启只恢复记录，不擅自开始网络下载。
         self.dl.load_tasks(resume=False)
+        # Do not let an early extension request overwrite a not-yet-loaded queue.
+        browser_bridge.set_download_handler(self.dl_submit_url)
+        browser_bridge.set_api(self)
+        browser_bridge.start(version=APP_VERSION)
 
     def _download_api(self):
         if self.cfg.get("relay_enabled"):
@@ -910,9 +910,12 @@ class Api:
                             filename=fname,
                             expected_sha256=hashes.get("SHA256") or "",
                             info={**batch, "fileId": f.get("id"), "modelName": model_name,
+                                  "model_id": model_id or version.get("modelId"),
+                                  "version_id": version.get("id") or version_id, "source": "civitai",
                                   "versionName": version.get("name", ""), "url": u, "meta": meta})
                         self._prefetch_task_cover(task)
-                        self.dl.add_task(task)
+                        if self.dl.add_task(task) is False:
+                            raise OSError(self.dl.persistence_error)
                         state["items"].append({"url": u, "ok": True, "msg": "已加入: %s" % fname})
                 except Exception as e:
                     state["items"].append({"url": u, "ok": False, "msg": str(e)[:120]})
@@ -1168,7 +1171,7 @@ class Api:
         finally:self._history_migration_running=False
 
     def _migrate_history_cache(self):
-        """旧记录按唯一文件名，或模型/版本/大小身份恢复；绝不改动模型文件。"""
+        """旧记录按校验值或模型/版本/大小身份恢复，文件名仅用于缩小范围。"""
         from types import SimpleNamespace
         items = self.dl.get_history()
         with self.dl._lock:
@@ -1204,13 +1207,40 @@ class Api:
                             key = identity(info,candidate["size"])
                             if key: identities.setdefault(key,set()).add(path)
                         except (OSError,ValueError,TypeError,AttributeError): pass
-            for row,old_path in missing:
-                matches = filenames.get(row["filename"].lower(),set())
-                # 改名后文件名不可匹配时，用完整版本身份和实际大小；多个候选时保持原记录。
-                if not matches:
-                    key = identity(metadata.get(row["id"],{}),row.get("total") or row.get("downloaded"))
-                    matches = identities.get(key,set()) if key else set()
-                if len(matches) == 1: self._relocate_model(old_path,next(iter(matches)))
+            # A path-wide move also affects favorites and other queue entries.
+            # Do not infer such a move for a reused path or an ambiguous match.
+            from collections import Counter
+            references = Counter(os.path.normcase(os.path.abspath(r["file_path"]))
+                                 for r in items if r.get("file_path"))
+            with self.dl._lock:
+                busy = {os.path.normcase(os.path.abspath(t.output_path)) for t in self.dl.tasks
+                        if t.status != downloader.ST_DONE}
+            for row, old_path in missing:
+                old = os.path.normcase(os.path.abspath(old_path))
+                if references[old] > 1 or old in busy:
+                    continue
+                size = row.get("total") or row.get("downloaded")
+                key = identity(row, size) if row.get("model_id") else None
+                key = key or identity(metadata.get(row["id"], {}), size)
+                digest = str(row.get("actual_sha256") or row.get("expected_sha256") or "").lower()
+                matches = identities.get(key, set()) if key else set()
+                if digest:
+                    matches = matches | filenames.get(row["filename"].lower(), set())
+                if len(matches) != 1 or not size:
+                    continue
+                new = next(iter(matches))
+                try:
+                    if os.path.getsize(new) != int(size):
+                        continue
+                    if digest:
+                        if model_manager.compute_sha256(new).lower() != digest:
+                            continue
+                    elif row.get("verification_status") == "verified":
+                        continue
+                except (OSError, ValueError, TypeError):
+                    continue
+                if not os.path.exists(old_path):
+                    self._relocate_model(old_path, new)
         for row in self.dl.get_history():
             path = row.get("file_path") or os.path.join(row.get("dest_dir", ""),row.get("filename", ""))
             info = saved.get(row["id"]) or {"meta":{"info":metadata.get(row["id"],{})}}
@@ -1270,7 +1300,8 @@ class Api:
         if task:
             if task.status not in (downloader.ST_ERROR, downloader.ST_CANCELED):
                 return {"ok":False,"msg":"任务已在队列中"}
-            self.dl.retry_task(task)
+            if self.dl.retry_task(task) is False:
+                return {"ok": False, "msg": self.dl.persistence_error or "任务已在队列中"}
             return {"ok":True,"msg":"已重新加入下载队列"}
         model_id, version_id, file_id = row.get("model_id"), row.get("version_id"), row.get("file_id")
         # Older archives did not persist IDs; recover only provable identity from
@@ -1281,18 +1312,27 @@ class Api:
                 model_id = model_id or cached.get("modelId") or cached.get("id")
                 version_id = version_id or cached.get("versionId") or (cached.get("version") or {}).get("id")
             except (OSError, ValueError, AttributeError): pass
-        if not model_id or not version_id:
+        if not version_id:
             return {"ok":False,"msg":"旧记录缺少准确文件信息，请从原模型页面重新下载"}
         try:
             version = self._download_api().get_model_version(version_id)
-            files = self.api.model_files(version)
-            if file_id:
-                file = next((f for f in files if str(f.get("id")) == str(file_id)), None)
-            else:
-                digest = str(row.get("expected_sha256") or "").lower()
-                matches = [f for f in files if digest and str((f.get("hashes") or {}).get("SHA256") or "").lower() == digest]
-                file = matches[0] if len(matches) == 1 else None
-            if not file: return {"ok":False,"msg":"原文件已不可用，未改为下载其他文件"}
+            actual_model = version.get("modelId")
+            if (str(version.get("id")) != str(version_id) or
+                    (model_id and actual_model and str(actual_model) != str(model_id))):
+                return {"ok": False, "msg": "原文件已不可用，未改为下载其他文件"}
+            model_id = model_id or actual_model
+            digest = str(row.get("expected_sha256") or "").lower()
+            matches = []
+            for candidate in self.api.model_files(version):
+                if file_id and str(candidate.get("id")) != str(file_id):
+                    continue
+                if digest and str((candidate.get("hashes") or {}).get("SHA256") or "").lower() != digest:
+                    continue
+                if file_id or digest:
+                    matches.append(candidate)
+            if not model_id or len(matches) != 1:
+                return {"ok": False, "msg": "原文件已不可用，未改为下载其他文件"}
+            file = matches[0]
             return self._enqueue_one(self._site_url(model_id, version_id), row.get("dest_dir"), True, version, file, model_id)
         except Exception as e:
             return {"ok":False,"msg":str(e)[:200]}
@@ -1307,16 +1347,16 @@ class Api:
     def remove_download_task(self, task_id):
         task = next((t for t in list(self.dl.tasks) if t.id == task_id), None)
         if not task: return {'ok': False, 'msg': '任务已不存在'}
-        result = self.dl.remove_task(task)
-        if not self.dl.save_tasks(): result['msg'] += '；下载记录保存失败'
-        return result
+        return self.dl.remove_task(task)
 
     def archive_download_task(self, task_id):
         task = next((t for t in list(self.dl.tasks) if t.id == task_id),None)
         if not task: return {"ok":False,"msg":"任务不存在"}
         if task.status not in (downloader.ST_DONE,downloader.ST_ERROR,downloader.ST_CANCELED):
             return {"ok":False,"msg":"仅结束任务可以移入历史"}
-        self.dl.remove_task(task, cleanup_partial=False)
+        result = self.dl.remove_task(task, cleanup_partial=False)
+        if isinstance(result, dict) and not result.get("ok"):
+            return result
         return {"ok":True,"msg":"已移入下载历史，模型文件保留"}
 
     def activate_browser_ui(self):
@@ -1463,45 +1503,49 @@ class Api:
 
     def set_download_order(self, task_ids):
         ok=self.dl.reorder_tasks(task_ids)
-        return {"ok":ok,"msg":"队列顺序已保存；前面的等待任务优先，正在下载的任务不中断" if ok else "排序请求无效，任务未改变"}
+        return {"ok":ok,"msg":"队列顺序已保存；前面的等待任务优先，正在下载的任务不中断" if ok else self.dl.persistence_error or "排序请求无效，任务未改变"}
 
     def dl_action(self, action, filenames=None, task_ids=None):
         cfg = getattr(self, "cfg", None) or {}
-        if action in ("start", "start_all", "retry") and not (str(cfg.get("api_key") or "").strip() or civitai_relay.enabled(cfg)):
-            return False
-        tasks = [t for t in self.dl.tasks if (t.id in task_ids if task_ids is not None else t.filename in (filenames or []))]
-        if action == "start_all":
-            for t in list(self.dl.tasks):
-                if t.status in (downloader.ST_PENDING, downloader.ST_PAUSED, downloader.ST_ERROR):
-                    if t.status == downloader.ST_ERROR:
-                        self.dl.retry_task(t)
-                    else:
-                        self.dl.resume_task(t)
-        elif action in ("pause_all", "remove_all"):
-            for t in list(self.dl.tasks):
-                if action == "pause_all":self.dl.pause_task(t)
-                else:self.dl.remove_task(t)
-        elif action == "start":
-            for t in tasks:
-                if t.status == downloader.ST_ERROR: self.dl.retry_task(t)
-                elif t.status == downloader.ST_PAUSED: self.dl.resume_task(t)
-                elif t.status == downloader.ST_PENDING: self.dl._ensure_workers()
-        elif action == "pause":
-            for t in tasks:
-                self.dl.pause_task(t)
-        elif action == "retry":
-            for t in tasks:
-                self.dl.retry_task(t)
-        elif action == "remove":
-            for t in tasks:
-                self.dl.remove_task(t)
-        elif action == "remove_completed":
+        if action == "remove_completed":
             return self.dl.clear_completed()
-        elif action == "clear_done":
-            self.dl.clear_finished()
-        elif action == "save":
+        if action == "clear_done":
+            return self.dl.clear_finished()
+        if action == "save":
             return self.dl.save_tasks()
-        return True
+
+        can_download = bool(str(cfg.get("api_key") or "").strip() or civitai_relay.enabled(cfg))
+        starting = action in ("start", "start_all", "retry")
+        try:
+            tasks = list(self.dl.tasks)
+        except TypeError:
+            return False
+        if action not in ("start_all", "pause_all", "remove_all"):
+            tasks = [t for t in tasks if (t.id in task_ids if task_ids is not None else t.filename in (filenames or []))]
+        ok = not (starting and not can_download and not tasks)
+        for task in tasks:
+            if starting:
+                if action != "retry" and task.status not in (downloader.ST_PENDING, downloader.ST_PAUSED, downloader.ST_ERROR):
+                    continue
+                if not can_download and not task.is_hf:
+                    ok = False
+                    continue
+                if action == "retry" or task.status == downloader.ST_ERROR:
+                    result = self.dl.retry_task(task)
+                elif task.status == downloader.ST_PAUSED:
+                    result = self.dl.resume_task(task)
+                else:
+                    self.dl._ensure_workers()
+                    continue
+            elif action in ("pause", "pause_all"):
+                result = self.dl.pause_task(task)
+            elif action in ("remove", "remove_all"):
+                result = self.dl.remove_task(task)
+            else:
+                return False
+            if result is False or (isinstance(result, dict) and not result.get("ok")):
+                ok = False
+        return ok
 
     # ---------------- 模型管理 ----------------
     def _start_initial_inventory(self):
@@ -2377,6 +2421,7 @@ class Api:
                 base_name=model_naming.append_version(base_name+self._variant_suffix(version,f),suffix,self.cfg.get("filename_include_version"))
             info = {"fileId": f.get("id"), "source": "civitai", "model_name": model_name or base_name,
                     "modelName": model_name, "versionName": version.get("name", "")}
+            model_id = model_id or version.get("modelId")
             if model_id:
                 info["model_id"] = model_id
                 info["url"] = "https://%s/models/%s" % ((self.cfg.get("site_domain") or "civitai.red"), model_id)
@@ -2412,7 +2457,7 @@ class Api:
                 if tdir and os.path.exists(os.path.join(tdir, fname)):
                     item.update({"msg": "已经在目标文件夹里了：%s（要重新下载请先删掉它）" % fname, "skipped": True})
                     return item
-                dup = self._dup_in_queue(version_id, hashes.get("SHA256"), fname, tdir)
+                dup = self._dup_in_queue(version_id, hashes.get("SHA256"), fname, tdir, f.get("id"))
                 if dup:
                     item.update({"msg": "这个版本已经在下载队列里了（状态 %s），没有重复添加" % dup.status, "skipped": True})
                     return item
@@ -2420,7 +2465,8 @@ class Api:
                 url=dl_url, dest_dir=dest_dir, filename=base_name + src_ext,
                 expected_sha256=hashes.get("SHA256") or "", info=info)
             self._prefetch_task_cover(task)
-            self.dl.add_task(task)
+            if self.dl.add_task(task) is False:
+                return {**item, "msg": self.dl.persistence_error, "unsaved": True}
             item.update({"ok": True, "msg": "已加入队列: %s" % (base_name + src_ext), "task_id": task.id})
         except civitai_relay.RelayError as e:
             # Relay errors are local explanations, not Civitai account errors.
@@ -2432,7 +2478,7 @@ class Api:
         return item
 
     @requires_civitai_key("dict", model_download=True)
-    def dl_enqueue_url(self, url, _extension=False):
+    def dl_enqueue_url(self, url, _extension=False, _receipt=None):
         """后台入队。扩展请求独立回报结果，不覆盖手动批量解析的轮询状态。"""
         if not _extension:
             state = {"running": True, "total": 1, "done": 0, "items": [], "finished": False}
@@ -2442,7 +2488,9 @@ class Api:
             if _extension:
                 # Both events run on the same worker, never on the bridge HTTP thread.
                 self._notify_ext_download_started()
-                self._notify_ext_download_result(self._enqueue_one(url))
+                item = self._enqueue_one(url)
+                browser_bridge.finish_submission(_receipt, item)
+                self._notify_ext_download_result(item)
                 return
             item = self._enqueue_one(url)
             state["items"].append(item)
@@ -2463,11 +2511,11 @@ class Api:
         return item
 
     @requires_civitai_key("dict", model_download=True)
-    def dl_submit_url(self, url):
+    def dl_submit_url(self, url, _receipt=None):
         """Extension bridge acknowledges submission immediately; selection continues in CFT."""
         try: self._download_api().resolve_url(url)
         except Exception: return {"ok": False, "msg": "不是有效的 Civitai 模型链接"}
-        result = self.dl_enqueue_url(url, _extension=True)
+        result = self.dl_enqueue_url(url, _extension=True, _receipt=_receipt)
         if not result.get("started"):
             return {**result, "ok": False}
         return {"ok": True, "started": True,
@@ -2586,31 +2634,35 @@ class Api:
             if not mid and not vid:
                 continue
             try:
-                if mid:
-                    model = self.api.get_model(mid)
-                    vs = model.get("modelVersions") or []
-                    version = self.api.get_model_version(vs[0]["id"]) if vs else None
-                else:
-                    version = self.api.get_model_version(vid)
-                if not version:
+                if not vid:
+                    versions = self.api.get_model(mid).get("modelVersions") or []
+                    vid = versions[0]["id"] if versions else None
+                if not vid:
                     continue
-                f = self.api.pick_file(version)
-                if not f:
+                version = self.api.get_model_version(vid)
+                if str(version.get("id")) != str(vid) or (mid and version.get("modelId") and
+                        str(mid) != str(version["modelId"])):
                     continue
-                fname = f["name"]
+                files = self.api.model_files(version)
+                f, _ = self.api.pick_file(dict(version, files=files))
+                fname = model_manager.sanitize_filename(f["name"])
                 if fname.lower() in existing:
                     skipped += 1
                     detail.append({"name": r.get("name") or fname, "type": r.get("type") or "",
                                    "status": "skip"})
                     continue
-                dl_url = self.api.build_download_url(version["id"], f.get("id"))
                 task = downloader.DownloadTask(
-                    url=dl_url,
+                    url=self.api.file_download_url(version, f),
                     dest_dir=base or "",
                     filename=fname,
-                    info={**batch, "modelName": r.get("name") or fname, "versionName": r.get("versionName") or ""},
+                    expected_sha256=(f.get("hashes") or {}).get("SHA256") or "",
+                    info={**batch, "modelName": r.get("name") or fname, "versionName": r.get("versionName") or "",
+                          "model_id": mid or version.get("modelId"), "version_id": version["id"],
+                          "source": "civitai", "fileId": f.get("id")},
                 )
-                self.dl.add_task(task)
+                if self.dl.add_task(task) is False:
+                    return json.dumps({"ok": False, "added": added, "skipped": skipped,
+                                       "detail": detail, "msg": self.dl.persistence_error}, ensure_ascii=False)
                 added += 1
                 existing.add(fname.lower())
                 detail.append({"name": r.get("name") or fname, "type": r.get("type") or "",
@@ -3391,10 +3443,11 @@ class Api:
                 info={**batch, "source": "hf", "repo": repo, "rel_path": rel, "hf_rel": sub},
             )
             try:
-                self.dl.add_task(task)
+                if self.dl.add_task(task) is False:
+                    return {"ok": False, "added": n, "msg": self.dl.persistence_error}
                 n += 1
-            except Exception:
-                pass
+            except Exception as exc:
+                return {"ok": False, "added": n, "msg": str(exc)[:120]}
         return {"ok": True, "added": n}
 
     def save_folders(self, hidden, show_root, visibility=None):
@@ -3774,7 +3827,7 @@ class Api:
         self._save_wl(wl)
         return {"ok": True, "msg": "已移出白名单：下次检查会重新提示"}
 
-    def _dup_in_queue(self, version_id, sha256, filename, dest_dir):
+    def _dup_in_queue(self, version_id, sha256, filename, dest_dir, file_id=None):
         """该版本是否已经在下载队列里（等待中/下载中/已暂停）——防重复点击下好几遍。
 
         注意不能用 URL 判：task.url 是带签名的 CDN 链接，每次解析都不一样。
@@ -3783,11 +3836,15 @@ class Api:
         try:
             dest = os.path.abspath(dest_dir) if dest_dir else ""
             for t in self.dl.tasks:
-                if t.status not in ("pending", "downloading", "paused"):
+                if t.status not in ("pending", "downloading", "paused", "retrying"):
                     continue
                 info = t.info or {}
+                if file_id and info.get("fileId"):
+                    if str(file_id) == str(info["fileId"]):
+                        return t
+                    continue
                 meta = (info.get("meta") or {}).get("info") or {}
-                if version_id and str(meta.get("id") or "") == str(version_id):
+                if version_id and str(info.get("version_id") or meta.get("id") or "") == str(version_id):
                     return t
                 if sha256 and getattr(t, "expected_sha256", "") and t.expected_sha256 == sha256:
                     return t

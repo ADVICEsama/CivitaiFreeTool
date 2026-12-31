@@ -25,6 +25,28 @@ const wait=async f=>{for(let i=0;i<200;i++){if(await f())return;await new Promis
  assert.equal((await running.message('cft-batch-start',['https://civitai.red/models/1'])).ok,false);assert((await running.message('cft-batch-clear')).ok);assert((await running.message('cft-batch-start',['https://civitai.red/models/1'])).ok);await wait(()=>!running.stored.lastBatch?.running);ok('重复发送必须显式清除记录，CFT 任务不删除');
  const interrupted=worker({id:'old',running:true,items:[{key:'a',status:'sending'},{key:'b',status:'waiting'},{key:'c',status:'sent'}]});const status=await interrupted.message('cft-batch-status');assert.equal(status.job.items[0].status,'uncertain');assert.equal(status.job.items[1].status,'failed');assert.equal(interrupted.calls.length,0);ok('浏览器重启后中断记录可见，绝不自动重试未知请求');
  for(const name of ['chrome-extension','firefox-extension']){const m=JSON.parse(fs.readFileSync(path.join(root,name,'manifest.json')));assert.equal(m.version,name==='firefox-extension'?'1.3.2':'1.3.1');if(name==='firefox-extension'){assert.deepEqual(m.browser_specific_settings.gecko.data_collection_permissions,{required:['browsingActivity']});assert.equal(m.browser_specific_settings.gecko.strict_min_version,'140.0');}assert(m.permissions.includes('storage'));assert(!m.permissions.includes('scripting'));assert.equal(fs.readFileSync(path.join(root,name,'popup.js'),'utf8'),fs.readFileSync(path.join(root,'chrome-extension/popup.js'),'utf8'));}ok('Chrome/Firefox 同步且不再注入网页');
+ // Run the actual background script. A status check must never contain a URL.
+ for (const state of ['failed','queued','unknown','partial']) {
+   const client=worker(), url='https://civitai.com/models/30';
+   client.ctx.crypto=require('crypto').webcrypto;
+   let posts=0, checks=0;
+   client.ctx.fetch=async (_,opts)=>{
+     const data=JSON.parse(opts.body);
+     if(data.url){posts++;throw Error('ack lost');}
+     checks++;
+     return {ok:true,json:async()=>({ok:true,states:{[data.check[0]]:state}})};
+   };
+   await client.message('cft-batch-start',[url]);
+   await wait(()=>!client.stored.lastBatch.running);
+   assert(checks>0);
+   assert.equal(posts,1);
+   assert.equal(client.stored.lastBatch.items[0].status,
+     state==='failed'?'failed':state==='queued'?'sent':'uncertain');
+   assert.equal((await client.message('cft-batch-start',[url])).ok,state==='failed');
+   await wait(()=>!client.stored.lastBatch.running);
+   assert.equal(posts,state==='failed'?2:1);
+ }
+ ok('丢回执只查状态，仅确认失败后允许手动重发');
  const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright');
  const server=http.createServer((req,res)=>{const p=path.join(root,'chrome-extension',new URL(req.url,'http://localhost').pathname);fs.readFile(p,(e,b)=>{if(e){res.writeHead(404).end();return;}res.setHeader('Content-Type',p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html');res.end(b);});});await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true});
  try{

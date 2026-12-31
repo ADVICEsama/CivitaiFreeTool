@@ -31,6 +31,42 @@ _LOCAL_ORIGIN_RE = re.compile(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", re.
 
 _lock = threading.Lock()
 _server = None
+# Session-only extension acknowledgements. No submitted URLs, task data or
+# exception text are returned by a status check. Unknown is never a retry.
+_receipts = {}
+
+
+def _begin_submission(identity, url):
+    import hashlib
+    fingerprint = hashlib.sha256(url.encode("utf-8")).digest()
+    with _lock:
+        if identity in _receipts:
+            previous, status = _receipts[identity]
+            return status if previous == fingerprint else "unknown"
+        if len(_receipts) >= 4096:
+            oldest = next((key for key, (_, state) in _receipts.items() if state != "pending"), None)
+            if oldest is None:
+                return "unknown"
+            del _receipts[oldest]
+        _receipts[identity] = (fingerprint, "pending")
+    return None
+
+
+def finish_submission(identity, item):
+    if not identity:
+        return
+    rows = item.get("items") or [item]
+    if all(row.get("ok") for row in rows):
+        status = "queued"
+    elif any(row.get("ok") or row.get("unsaved") for row in rows):
+        status = "partial"
+    else:
+        status = "failed"
+    with _lock:
+        if identity in _receipts:
+            _receipts[identity] = (_receipts[identity][0], status)
+
+
 _version = ""
 _handler = None        # def download_url(url) -> dict（同步返回，如 {"started": True}）
 _api = None            # webui.Api 实例：浏览器模式 RPC 用
@@ -242,7 +278,19 @@ class _Handler(BaseHTTPRequestHandler):
             url = data.get("url") or ""
         except Exception:
             return self._json(400, {"ok": False, "msg": "请求格式错误"}, origin)
-        url = (url or "").strip()
+        # Checks deliberately omit the URL: even an older desktop cannot
+        # interpret a lost-ack probe as a second download.
+        if "check" in data:
+            ids = data["check"]
+            if url or not isinstance(ids, list) or len(ids) > 500 or not all(isinstance(i, str) for i in ids):
+                return self._json(400, {"ok": False}, origin)
+            with _lock:
+                states = {i: _receipts.get(i, (None, "unknown"))[1] for i in ids}
+            return self._json(200, {"ok": True, "states": states}, origin)
+        identity = data.get("receipt")
+        if identity is not None and (not isinstance(identity, str) or not re.fullmatch("[0-9a-f-]{36}", identity)):
+            return self._json(400, {"ok": False}, origin)
+        url = url.strip() if isinstance(url, str) else ""
         if not url:
             return self._json(400, {"ok": False, "msg": "链接不能为空"}, origin)
         if not is_model_url(url):
@@ -250,10 +298,22 @@ class _Handler(BaseHTTPRequestHandler):
         fn = _handler
         if fn is None:
             return self._json(500, {"ok": False, "msg": "下载服务未就绪"}, origin)
+        if identity:
+            state = _begin_submission(identity, url)
+            if state:
+                return self._json(200, {"ok": True, "state": state}, origin)
         try:
-            result = fn(url) or {}
-        except Exception as e:
-            return self._json(500, {"ok": False, "msg": "下载启动失败: %s" % str(e)[:120]}, origin)
+            result = (fn(url, _receipt=identity) if identity else fn(url)) or {}
+        except Exception:
+            if identity:
+                return self._json(500, {"ok": False, "state": "unknown"}, origin)
+            return self._json(500, {"ok": False, "msg": "下载启动失败"}, origin)
+        if identity:
+            if not result.get("started"):
+                finish_submission(identity, result)
+            with _lock:
+                state = _receipts.get(identity, (None, "unknown"))[1]
+            result = {**result, "state": state}
         if isinstance(result, dict) and result.get("ok") is False:
             return self._json(400, result, origin)
         return self._json(200, {"ok": True, "msg": "已开始下载", **result}, origin)
