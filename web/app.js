@@ -1566,10 +1566,10 @@ function mmInvalidateCover(path){
   mmCoverReads.delete(path);
   mmWarming.delete(path);
 }
-const mmCardWindowMargin={rootMargin:'600px 0px',scrollMargin:'600px 0px'};
+const mmCardWindowMargin={rootMargin:'240px 0px',scrollMargin:'240px 0px'};
 let mmThumbObserver=null,mmThumbQueue=new Map(),mmThumbNodes=new Map(),mmThumbBusy=false;
 function mmRequiredCoverEdge(){const zoom=Number(document.documentElement.style.zoom)||1,dpr=Math.max(1,devicePixelRatio||1),width=state.mmView==='list'?Math.max(1024,($('#mmTableWrap')?.clientWidth||1200)*.65):Number(state.cfg.masonry_card_width||320);return Math.min(1280,Math.max(320,Math.ceil(width*zoom*dpr/64)*64));}
-function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(wrap&&img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{if(img.getAttribute('src')!==source||state.coverCache.get(path)!==source)return;img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';
+function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(wrap&&img.style.aspectRatio&&img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{if(img.getAttribute('src')!==source||state.coverCache.get(path)!==source)return;img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';
       if(source.startsWith('file:')&&img.isConnected&&img.dataset.coverNear==='true'){
         mmThumbQueue.set(path,img.closest('.ms-card,tr[data-path]'));void mmPumpThumbs();
       }};img.src=source;}if(wrap)wrap.dataset.ph=phase;}}
@@ -1609,7 +1609,10 @@ async function mmReadCovers(paths,edge,next=[]){
       try{
         // Only the requested paths cross back over the bridge. Let native
         // decoders use otherwise idle time on the next few thumbnails.
+        // Warm only rows outside the current gallery request. Keep the
+        // native look-ahead available to cover the other side of a jump.
         const warm=edge<=512 && (mmPlan()===MM_PROFILE_PLAN.extreme||mmPlan()===MM_PROFILE_PLAN.high);
+        if(warm&&mmWarming.size)next=next.filter(path=>!mmWarming.has(path));
         const raw=warm&&next.length ? await api.call('get_covers',batch,edge,next)
                                     : await api.call('get_covers',batch,edge);
         const covers=typeof raw==='string'?JSON.parse(raw||'{}'):raw;
@@ -1663,7 +1666,7 @@ function mmScheduleDetail(){
 }
 // Visible reads follow the leading edge. Background reads can look one
 // decode round trip further ahead without growing the worker queue.
-let mmLead=null,mmTravel=0,mmTravelUntil=0;
+let mmLead=null,mmScreenRows=0,mmTravel=0,mmTravelUntil=0;
 for(const host of [$('#mmMasonryViewport'),$('#mmTableWrap'),$('.content')]){
   if(!host)continue;
   let last=0,when=0;
@@ -1682,7 +1685,12 @@ for(const host of [$('#mmMasonryViewport'),$('#mmTableWrap'),$('.content')]){
         if(height&&Math.abs(delta)<height&&Math.abs(delta)/dt>height/1800){
           const extent=host.scrollHeight;
           const leading=top+(mmTravel>0?height:0);
-          const target=leading+delta*300/dt;
+          // Dense grids can show more than a full native request. Give
+          // the last screen time to drain before direction reverses.
+          mmScreenRows=Math.ceil(height/extent*state.display.length);
+          const speed=delta/dt,end=mmTravel>0?extent:0;
+          const terminalMs=Math.min(1200,460+mmScreenRows*9);
+          const target=(end-leading)/speed<terminalMs?end:leading+speed*460;
           mmLead=Math.max(0,Math.min(state.display.length-1,Math.floor(target/extent*state.display.length)));
         }
       }
@@ -1712,7 +1720,7 @@ async function mmPumpThumbs(){
       // The visibility observer supplies this flag without a forced layout.
       const near=[],ahead=[];
       const direction=mmGridDirection();
-      const candidates=state.mmView==='masonry'?mmThumbQueue:mmPriorityThumbs(direction);
+      const candidates=mmPriorityThumbs(direction);
       for(const [path,card] of candidates){
         (card?.dataset?.modelVisible==='false'?ahead:near).push(path);
         if(near.length===4)break;
@@ -1769,13 +1777,14 @@ function mmObserveThumbs(scope,mountedNear=false){
     // same preload band. Start cold reads now as well as applying hot hits.
     if(mountedNear)mmQueueNearThumb(img,card,mmRequiredCoverEdge());
     else if(img.dataset.coverNear==='true')delete img.dataset.coverNear;
-    mmThumbObserver.observe(card);
+    // The virtual slot observer owns both entry and exit at this margin.
+    if(!mountedNear)mmThumbObserver.observe(card);
     mmDetailObserver?.observe(card);
   }
 }
 function mmStartThumbs(scope){
   mmThumbObserver?.disconnect();mmThumbQueue.clear();
-  mmLead=null;mmTravelUntil=0;
+  mmLead=null;mmScreenRows=0;mmTravelUntil=0;
   mmDetailObserver?.disconnect();mmDetailObserver=null;mmDetailRows.clear();
   mmScheduleDetail();
   if(scope.id!=='mmMasonry'&&mmUseListPreview()){
@@ -1810,9 +1819,9 @@ function mmStartThumbs(scope){
     }
     mmPumpThumbs();
   // rootMargin alone is clipped by the inner scroller when the toolbar is
-  // pinned. Keep this band inside createCardWindow's 600px mount window.
+  // pinned. Cards share the slot window; short list rows need a longer lead.
   },scope.id==='mmMasonry'?mmCardWindowMargin:mmDetailObserver?
-     {rootMargin:'1000px 0px',scrollMargin:'1000px 0px'}:{rootMargin:'250px',scrollMargin:'160px 0px'});
+     {rootMargin:'1200px 0px',scrollMargin:'1200px 0px'}:{rootMargin:'250px',scrollMargin:'160px 0px'});
   mmObserveThumbs(scope);
 }
 async function loadThumbs(start){if(!start&&state.mmView==='list')mmStartThumbs($('#mmTable tbody'));}
@@ -1850,30 +1859,44 @@ async function mmWarmLocalGallery(todo,edge,token){
     // Re-evaluate priority every delivery. A scrollbar jump or a reversal
     // must not wait behind the entire prefix of the library.
     const batch=new Set();
-    const direction=mmGridDirection();
-    const candidates=state.mmView==='masonry'?mmThumbQueue:mmPriorityThumbs(direction);
+    // Don't lose the last screen when the scroll timer expires before the
+    // next cold batch. The next motion or view change resets the forecast.
+    const endpoint=mmLead===0?-1:mmLead===state.display.length-1?1:0;
+    const direction=mmGridDirection()||endpoint;
     // Spend a bounded part of the existing native batch on the incoming
     // edge. Foreground get_covers still serves the current viewport first.
-    if(direction&&mmLead!==null&&mmThumbQueue.size>=8){
-      for(let i=0;i<24;i++){
-        const path=state.display[mmLead-direction*i]?.path;
-        if(path&&remaining.has(path))batch.add(path);
+    if(direction&&mmLead!==null&&(mmThumbQueue.size>=8||mmDetailObserver||endpoint)){
+      // Visible reads start at the leading edge. At a boundary work
+      // from the other side of the screen to avoid duplicating them.
+      const span=endpoint?Math.min(128,Math.max(32,mmScreenRows)):32;
+      for(let i=0;i<span&&batch.size<32;i++){
+        const offset=endpoint?span-1-i:i;
+        const path=state.display[mmLead-direction*offset]?.path;
+        if(!path||!remaining.has(path))continue;
+        if((mmCoverEdges.get(path)||0)>=edge)remaining.delete(path);
+        else batch.add(path);
       }
     }
-    for(const [path,card] of candidates){
-      if(card?.dataset?.modelVisible!=='false'&&remaining.has(path))batch.add(path);
-      if(batch.size>=32)break;
-    }
-    if(candidates!==mmThumbQueue){
-      for(const [path] of candidates){
-        if(remaining.has(path))batch.add(path);
-        if(batch.size>=56)break;
+    // When the forecast reaches an endpoint, finish that screen before
+    // adding unrelated rows. Otherwise small files in the library prefix
+    // can displace the last, more expensive covers on every delivery.
+    if(!endpoint||!batch.size){
+      const candidates=mmPriorityThumbs(direction);
+      for(const [path,card] of candidates){
+        if(card?.dataset?.modelVisible!=='false'&&remaining.has(path))batch.add(path);
+        if(batch.size>=32)break;
       }
-    }
-    for(const path of remaining){
-      if((mmCoverEdges.get(path)||0)>=edge){remaining.delete(path);continue;}
-      batch.add(path);
-      if(batch.size>=64)break;
+      if(candidates!==mmThumbQueue){
+        for(const [path] of candidates){
+          if(remaining.has(path))batch.add(path);
+          if(batch.size>=56)break;
+        }
+      }
+      for(const path of remaining){
+        if((mmCoverEdges.get(path)||0)>=edge){remaining.delete(path);continue;}
+        batch.add(path);
+        if(batch.size>=64)break;
+      }
     }
     if(!batch.size)break;
     for(const path of batch)mmWarming.add(path);
@@ -2283,6 +2306,11 @@ function mountModelCard(card,mountedNear=false){
   if(!card.hasAttribute('data-mm-deferred'))return;
   const i=Number(card.dataset.idx),row=state.display[i];
   if(!row||row.path!==card.dataset.path)return;
+  // Keep the slot span through the first layout, until its real image
+  // has a natural size. Otherwise a cold mount goes from 13 to 40 to 13.
+  if(state.mmView==='masonry'&&!card.style.getPropertyValue('--mm-span')){
+    card.style.setProperty('--mm-span',document.documentElement.dataset.masonryInfo==='always'?23:13);
+  }
   card.innerHTML=modelCardBody(row,i);
   card.removeAttribute('data-mm-deferred');
   const ratio=mmSlotRatios.get(card);
@@ -2294,7 +2322,8 @@ function unmountModelCard(card){
   if(card.hasAttribute('data-mm-deferred')||card.contains(document.activeElement))return;
   const img=card.querySelector('.ms-img'),path=card.dataset.path;
   if(!img)return;
-  if(img.style.aspectRatio)mmSlotRatios.set(card,img.style.aspectRatio);
+  if(img.naturalWidth&&img.naturalHeight)mmSlotRatios.set(card,img.naturalWidth+'/'+img.naturalHeight);
+  else if(img.style.aspectRatio)mmSlotRatios.set(card,img.style.aspectRatio);
   img.onload=img.onerror=null;
   mmThumbObserver.unobserve(card);
   const nodes=mmThumbNodes.get(path);

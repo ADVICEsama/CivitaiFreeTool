@@ -3136,7 +3136,7 @@ class Api:
                 self._cover_lookahead = min(8, workers + 2) if workers > 2 else 0
                 # Do not queue another wave ahead of newly visible covers.
                 # Leave room for foreground jobs when the scroller jumps.
-                self._cover_prefetch_limit = workers - (2 if workers >= 6 else 1)
+                self._cover_prefetch_limit = min(6, workers - 2 if workers >= 6 else workers - 1)
                 self._cover_pending = {}
                 self._cover_pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="cft-gallery")
 
@@ -3169,39 +3169,55 @@ class Api:
                 except Exception:
                     continue
 
-        for path in wanted:
+        # A partial reply used to strand ready hits behind slow PNGs. Check
+        # one forecast window for hits before filling the pool. Source bytes
+        # are a cost hint only; keep equal sizes in viewport order.
+        def candidates():
+            items = list(wanted)
+            for offset in range(0, len(items), 32):
+                window = []
+                for path in items[offset:offset + 32]:
+                    if self.mm_scan_state is not scan:
+                        return
+                    if path not in available:
+                        urls[path] = None
+                        continue
+                    try:
+                        cover = _cover_for(path)
+                        if not cover:
+                            urls[path] = None
+                            continue
+                        stat = os.stat(cover)
+                        key = (path, stat.st_mtime_ns, stat.st_size, size)
+                        _, cached = self._gallery_cache_file(cover, key)
+                        if os.path.isfile(cached):
+                            urls[path] = Path(cached).as_uri()
+                        else:
+                            window.append((stat.st_size, path, cover, cached))
+                    except (OSError, ValueError):
+                        urls[path] = None
+                window.sort(key=lambda item: item[0])
+                yield from window
+
+        for _, path, cover, cached in candidates():
             if self.mm_scan_state is not scan:
                 return {}
-            if path not in available:
-                urls[path] = None
-                continue
             while len(running) >= self._cover_prefetch_limit:
                 collect()
                 # Deliver completed work while a small bounded look-ahead
                 # remains in flight, so bridge round trips don't idle the pool.
                 if urls and (len(urls) >= 12 or time.monotonic() >= deadline):
-                    return urls
-            urls[path] = None
+                    return urls if self.mm_scan_state is scan else {}
             try:
-                cover = _cover_for(path)
-                if not cover:
-                    continue
-                stat = os.stat(cover)
-                key = (path, stat.st_mtime_ns, stat.st_size, size)
-                _, cached = self._gallery_cache_file(cover, key)
-                if os.path.isfile(cached):
-                    urls[path] = Path(cached).as_uri()
-                    continue
                 future = self._queue_gallery_thumb(path, cover, size)
-                del urls[path]
                 running[future] = (path, cached)
             except (OSError, ValueError):
-                continue
+                urls[path] = None
         while running:
             collect()
             if urls and time.monotonic() >= deadline:
                 break
-        return urls
+        return urls if self.mm_scan_state is scan else {}
 
     def get_covers(self, paths, size=64, ahead=None):
         """Return the requested batch only; warm a bounded window without waiting for it."""

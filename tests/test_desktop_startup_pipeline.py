@@ -184,6 +184,51 @@ class DesktopPipelineTests(unittest.TestCase):
             self.assertEqual(set(hits.values()), {first[paths[0]]})
             self.assertTrue(first[paths[0]])
 
+    @patch('webui.os.cpu_count', return_value=16)
+    def test_warm_reply_collects_ready_hits_before_slow_prefix(self, _):
+        from concurrent.futures import Future
+        api = self.client
+        api.cfg['performance_profile'] = 'extreme'
+        paths = [str(self.root / f'{i}.safetensors') for i in range(33)]
+        api.mm_scan_state['rows'] = [dict(path=p, has_cover=True) for p in paths]
+        for label, side in [('large', 128), ('small', 16), ('ready', 32), ('later', 1)]:
+            Image.new('RGB', (side, side), 'blue').save(self.root / f'{label}.png')
+        covers = dict.fromkeys(paths, 'large')
+        covers.update({paths[30]: 'small', paths[31]: 'ready', paths[32]: 'later'})
+
+        def complete(*_):
+            future = Future()
+            future.set_result(None)
+            return future
+
+        with patch('webui._cover_for', side_effect=lambda p: str(self.root / (covers[p] + '.png'))):
+            ready = api.warm_gallery([paths[31]], 320)[paths[31]]
+            self.assertTrue(ready)
+            with patch.object(api, '_queue_gallery_thumb', side_effect=complete) as enqueue:
+                partial = api.warm_gallery(paths, 320)
+        self.assertEqual(partial.get(paths[31]), ready)
+        order = [call.args[0] for call in enqueue.call_args_list]
+        self.assertEqual(order[:3], [paths[30], paths[0], paths[1]])
+        self.assertNotIn(paths[31], order)
+        self.assertNotIn(paths[32], order)  # smaller, but outside the incoming window
+
+    @patch('webui.os.cpu_count', return_value=16)
+    def test_warm_hit_discarded_after_scan_replacement(self, _):
+        api = self.client
+        api.cfg['performance_profile'] = 'extreme'
+        path = str(self.root / 'model.safetensors')
+        api.mm_scan_state['rows'] = [dict(path=path, has_cover=True)]
+        cover = str(self.root / 'model.cover.png')
+        Image.new('RGB', (16, 16), 'blue').save(cover)
+        self.assertTrue(api.warm_gallery([path], 320)[path])
+
+        def rescan(_):
+            api.mm_scan_state = dict(rows=[])
+            return cover
+
+        with patch('webui._cover_for', side_effect=rescan):
+            self.assertEqual(api.warm_gallery([path], 320), {})
+
     def test_batch_matches_serial_resize_and_disk_hits_skip_pillow(self):
         paths = []
         for ext in ['png', 'jpg']:

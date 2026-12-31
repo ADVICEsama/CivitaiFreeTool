@@ -206,6 +206,39 @@ const server=require('../scripts/preview_endfield_settings.cjs');
     return [upgraded,offscreen,!mmDetailObserver&&!mmDetailRows.size,reads.length===count];
   });
   assert.deepEqual(detail,[true,true,true,true],'refine only settled visible rows, cancel on switch');
+  // A partial reply is followed by a reversal. The next prefetch must not
+  // keep walking the old FIFO order, even in the masonry view.
+  const reversal=await page.evaluate(async()=>{
+    const original=api.call,queue=mmThumbQueue,view=state.mmView,display=state.display;
+    const travel=mmTravel,until=mmTravelUntil,lead=mmLead,screen=mmScreenRows,orders=[];
+    try{
+      const paths=['warm-8','warm-2','warm-20','warm-4'];
+      state.mmView='masonry';
+      mmThumbQueue=new Map(paths.map(p=>[p,{dataset:{idx:p.split('-')[1]}}]));
+      mmLead=null;mmTravel=1;mmTravelUntil=performance.now()+1000;
+      api.call=async(method,...args)=>{
+        if(method!=='warm_gallery')return original.call(api,method,...args);
+        const batch=args[0];
+        orders.push(batch.slice());
+        mmTravel=-1;
+        return Object.fromEntries((orders.length===1?batch.slice(0,1):batch).map(p=>[p,null]));
+      };
+      await mmWarmLocalGallery(paths,320,mmPrefetchToken);
+      // Keep a cold endpoint separate from the unrelated library prefix
+      // even when the 180ms scroll direction has already expired.
+      state.display=Array.from({length:40},(_,i)=>({path:'end-'+i}));
+      mmTravelUntil=0;mmLead=39;mmScreenRows=12;
+      await mmWarmLocalGallery(['end-0','end-39','end-37'],320,mmPrefetchToken);
+      return orders;
+    }finally{
+      api.call=original;mmThumbQueue=queue;state.mmView=view;state.display=display;
+      mmTravel=travel;mmTravelUntil=until;mmLead=lead;mmScreenRows=screen;
+    }
+  });
+  assert.deepEqual(reversal,[
+    ['warm-20','warm-8','warm-4','warm-2'],['warm-2','warm-4','warm-8'],
+    ['end-37','end-39'],['end-0']
+  ]);
   assert.deepEqual(errors,[]);
   console.log('PASS 415 cards / cached first image [ms,count]',first,'/ deep scroll / interrupted render / both themes');
  }finally{await browser.close();server.close();}
