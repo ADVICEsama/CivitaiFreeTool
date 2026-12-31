@@ -81,6 +81,63 @@ const server=require('../scripts/preview_endfield_settings.cjs');
    window.cardsBefore=[...document.querySelector('#mmMasonry').children];
   });
   await visible();
+  // A return to the same slot should reuse the loaded image, not
+  // keep a hidden card subtree. Cache replacement must win immediately.
+  const reused=await page.evaluate(()=>{
+    const profile=document.documentElement.dataset.performanceProfile;
+    const img=[...document.querySelectorAll('#mmMasonry .ms-img[src]')].find(n=>n.complete&&n.naturalWidth);
+    const card=img.closest('.ms-card'),path=img.dataset.path,source=state.coverCache.get(path);
+    const edge=mmCoverEdges.get(path);
+    try{
+      document.documentElement.dataset.performanceProfile='extreme';
+      mmClearParked();
+      unmountModelCard(card);
+      const parked=!img.parentNode&&!card.firstChild&&mmParked.get(path)?.img===img&&mmParkedBytes>0;
+      mountModelCard(card,true);
+      const hit=card.querySelector('img.ms-img')===img&&img.complete&&img.naturalWidth>0&&!mmParkedBytes;
+      unmountModelCard(card);
+      mmInvalidateCover(path);
+      const released=!mmParked.has(path)&&!mmParkedBytes&&!img.hasAttribute('src');
+      state.coverCache.set(path,source);mmCoverEdges.set(path,edge);
+      mountModelCard(card,true);
+      const fresh=card.querySelector('img.ms-img')!==img;
+      return [parked,hit,released,fresh];
+    }finally{
+      if(profile===undefined)delete document.documentElement.dataset.performanceProfile;
+      else document.documentElement.dataset.performanceProfile=profile;
+    }
+  });
+  assert.deepEqual(reused,[true,true,true,true]);
+  // Pixel limits are independent of the URL cache. List nodes stay
+  // connected; eviction must release only the offscreen source.
+  const bounded=await page.evaluate(()=>{
+    const profile=document.documentElement.dataset.performanceProfile;
+    const items=[];
+    try{
+      const make=i=>{
+        const img=new Image(),path='test-thumb-'+i;
+        const src=state.coverCache.get(state.display[0].path);
+        img.dataset.path=path;img.dataset.coverNear='false';
+        img.src=src;state.coverCache.set(path,src);
+        Object.defineProperties(img,{complete:{value:true},naturalWidth:{value:1024},naturalHeight:{value:1024}});
+        items.push(img);return img;
+      };
+      mmClearParked();
+      document.documentElement.dataset.performanceProfile='high';
+      for(let i=0;i<9;i++)mmParkThumb(make(i),false);
+      const bounded=mmParked.size===8&&mmParkedBytes===32*1024*1024&&!items[0].hasAttribute('src');
+      mmParkThumb(items[1],true);
+      const kept=mmTakeThumb(items[1].dataset.path);
+      mmClearParked();
+      document.documentElement.dataset.performanceProfile='low';
+      return [bounded,kept===items[1]&&kept.hasAttribute('src'),!mmParkedBytes,!mmParkThumb(make(9),false)];
+    }finally{
+      for(const img of items)mmInvalidateCover(img.dataset.path);
+      if(profile===undefined)delete document.documentElement.dataset.performanceProfile;
+      else document.documentElement.dataset.performanceProfile=profile;
+    }
+  });
+  assert.deepEqual(bounded,[true,true,true,true]);
   // The two request lanes share one ordering, without changing the
   // queue itself. A reversal must not keep prefetching toward the bottom.
   await page.evaluate(()=>mmSetView('grid'));
@@ -233,6 +290,10 @@ const server=require('../scripts/preview_endfield_settings.cjs');
       // An overestimated leading row must not displace the true tail.
       mmScreenRows=40;
       await mmWarmLocalGallery(state.display.map(row=>row.path),320,mmPrefetchToken);
+      // Return through gaps with a warm prefix. Do not pull the
+      // prefix into this batch just because the warm paths are skipped.
+      mmTravelUntil=performance.now()+1000;mmTravel=-1;mmLead=32;
+      await mmWarmLocalGallery(['end-36','end-8','end-32','end-25'],320,mmPrefetchToken);
       return orders;
     }finally{
       api.call=original;mmThumbQueue=queue;state.mmView=view;state.display=display;
@@ -243,7 +304,8 @@ const server=require('../scripts/preview_endfield_settings.cjs');
     ['warm-20','warm-8','warm-4','warm-2'],['warm-2','warm-4','warm-8'],
     ['end-37','end-39'],['end-0'],
     Array.from({length:32},(_,i)=>'end-'+(39-i)),
-    Array.from({length:8},(_,i)=>'end-'+(7-i))
+    Array.from({length:8},(_,i)=>'end-'+(7-i)),
+    ['end-32','end-25','end-8'],['end-36']
   ]);
   assert.deepEqual(errors,[]);
   console.log('PASS 415 cards / cached first image [ms,count]',first,'/ deep scroll / interrupted render / both themes');

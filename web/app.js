@@ -1559,7 +1559,44 @@ function loadUpdThumbs(){
 }
 
 const mmMissingCovers=new Set(),mmCoverEdges=new Map();
+// A URL cache alone cannot put an already loaded <img> back on screen.
+// Keep just the image, never the detached card tree. List rows already
+// exist in the DOM, so their images can stay in place until eviction.
+const mmParked=new Map();
+let mmParkedBytes=0;
+function mmTakeThumb(path){
+  const item=mmParked.get(path);
+  if(!item)return;
+  mmParked.delete(path);
+  mmParkedBytes-=item.bytes;
+  return item.img;
+}
+function mmDropThumb(path){
+  const img=mmTakeThumb(path);
+  if(img?.dataset.coverNear==='false')img.removeAttribute('src');
+}
+function mmClearParked(){
+  for(const path of mmParked.keys())mmDropThumb(path);
+}
+function mmParkThumb(img,detach){
+  const plan=mmPlan();
+  if(plan!==MM_PROFILE_PLAN.extreme&&plan!==MM_PROFILE_PLAN.high)return false;
+  const path=img.dataset.path,bytes=img.naturalWidth*img.naturalHeight*4;
+  if(!img.complete||!bytes||img.getAttribute('src')!==state.coverCache.get(path))return false;
+  const budget=(plan===MM_PROFILE_PLAN.extreme?64:32)*1024*1024;
+  if(bytes>budget)return false;
+  // The initial slots can receive both exit notifications. Moving
+  // the same image from a row to a detached slot must keep its source.
+  if(mmParked.get(path)?.img===img)mmTakeThumb(path);
+  else mmDropThumb(path);
+  if(detach){img.remove();img.dataset.coverNear='false';}
+  mmParked.set(path,{img,bytes});
+  mmParkedBytes+=bytes;
+  while(mmParkedBytes>budget||mmParked.size>256)mmDropThumb(mmParked.keys().next().value);
+  return true;
+}
 function mmInvalidateCover(path){
+  mmDropThumb(path);
   state.coverCache.delete(path);
   mmMissingCovers.delete(path);
   mmCoverEdges.delete(path);
@@ -1578,6 +1615,7 @@ function mmTrimCoverCache(){
   const {cacheEntries,cacheMB}=mmPlan(), cache=state.coverCache;
   while(cache.size && (cache.size>cacheEntries || cache.bytes>cacheMB*1024*1024)){
     const key=cache.keys().next().value;
+    mmDropThumb(key);
     cache.delete(key);
     mmCoverEdges.delete(key);
   }
@@ -1586,6 +1624,7 @@ function mmTrimCoverCache(){
 // rescan or higher-resolution request supersedes the old response, even on error.
 const mmCoverReads=new Map(),mmWarming=new Set();
 function mmResetCoverRequests(){
+  mmClearParked();
   ++mmPrefetchToken;
   clearTimeout(mmDetailTimer);++mmDetailGeneration;
   mmCoverReads.clear();mmWarming.clear();
@@ -1692,8 +1731,14 @@ for(const host of [$('#mmMasonryViewport'),$('#mmTableWrap'),$('.content')]){
           const speed=delta/dt,end=mmTravel>0?extent:0;
           // Allow one extra decode pass for the last screen on dense views.
           // This changes which paths are warmed, never the request budget.
-          const terminalMs=Math.min(1550,720+mmScreenRows*14);
-          const target=(end-leading)/speed<terminalMs?end:leading+speed*460;
+          // More than two forecast batches on a waterfall screen:
+          // cover the extra rows before their final heights are known.
+          const extra=state.mmView==='masonry'?Math.max(0,mmScreenRows-64):0;
+          const terminalMs=Math.min(1550,720+mmScreenRows*14)+Math.min(800,extra*24);
+          // The start of the list is normally cached. On return, keep
+          // looking just in front of the viewport instead of jumping to zero.
+          const target=mmTravel<0?leading+speed*160:
+            (end-leading)/speed<terminalMs?end:leading+speed*460;
           mmLead=Math.max(0,Math.min(state.display.length-1,Math.floor(target/extent*state.display.length)));
         }
       }
@@ -1763,6 +1808,9 @@ async function mmPumpThumbs(){
 let mmThumbScope=null;
 function mmQueueNearThumb(img,card,edge){
   const path=img.dataset.path;
+  if(mmTakeThumb(path)===img&&img.getAttribute('src')!==state.coverCache.get(path)){
+    img.removeAttribute('src');
+  }
   img.dataset.coverNear='true';
   if(state.coverCache.has(path))mmApplyThumb(path,state.coverCache.get(path),'ok');
   if(!mmMissingCovers.has(path)&&(!state.coverCache.has(path)||(mmCoverEdges.get(path)||0)<edge))mmThumbQueue.set(path,card);
@@ -1786,6 +1834,7 @@ function mmObserveThumbs(scope,mountedNear=false){
   }
 }
 function mmStartThumbs(scope){
+  mmClearParked();
   mmThumbObserver?.disconnect();mmThumbQueue.clear();
   mmLead=null;mmScreenRows=0;mmTravelUntil=0;
   mmDetailObserver?.disconnect();mmDetailObserver=null;mmDetailRows.clear();
@@ -1813,7 +1862,7 @@ function mmStartThumbs(scope){
         if(!img.hasAttribute('src')||!$('#page-models.active'))continue;
         if(img.classList.contains('ms-img')&&img.naturalWidth&&img.naturalHeight)img.style.aspectRatio='auto '+img.naturalWidth+'/'+img.naturalHeight;
         img.onload=img.onerror=null;
-        img.removeAttribute('src');
+        if(!mmParkThumb(img,false))img.removeAttribute('src');
         continue;
       }
       if(img.dataset.coverNear==='true')continue;
@@ -1836,7 +1885,7 @@ let mmPrefetchToken = 0,mmPrefetchPaused=false;
 
 // ===== 按性能档位控制封面预取频率和缓存预算 =====
 const MM_PROFILE_PLAN = {
-  // 数据驻留受缓存预算约束；视口外的图像元素不保留 src。
+  // 离屏图像的复用另受像素预算约束。
   extreme:  { prefetch: true,  batch: 32, gap: 8,  cacheEntries: 4096, cacheMB: 256 },
   high:     { prefetch: true,  batch: 24, gap: 12, cacheEntries: 2048, cacheMB: 192 },
   balanced: { prefetch: true,  batch: 16, gap: 24, cacheEntries: 512,  cacheMB: 48 },
@@ -1868,7 +1917,22 @@ async function mmWarmLocalGallery(todo,edge,token){
     const direction=mmGridDirection()||endpoint;
     // Spend a bounded part of the existing native batch on the incoming
     // edge. Foreground get_covers still serves the current viewport first.
-    if(direction&&mmLead!==null&&(mmThumbQueue.size>=8||mmDetailObserver||endpoint)){
+    const returning=direction<0&&mmLead!==null;
+    if(returning){
+      // Visible reads take the nearest rows. Skip hot gaps in travel order
+      // so a mostly warm screen doesn't send the other lane to the prefix.
+      // A deep jump in a very large library must not scan every row.
+      // Wide grids can expose several batches all at once at the top.
+      // Keep the whole final viewport eligible, including skipped rows.
+      const top=mmScreenRows>64?mmScreenRows-1:0;
+      const first=Math.min(Math.max(mmLead,top),state.display.length-1);
+      for(let i=first;i>=0&&i>first-512&&batch.size<24;i--){
+        const path=state.display[i].path;
+        if(!remaining.has(path))continue;
+        if((mmCoverEdges.get(path)||0)>=edge)remaining.delete(path);
+        else batch.add(path);
+      }
+    }else if(direction&&mmLead!==null&&(mmThumbQueue.size>=8||mmDetailObserver||endpoint)){
       // Visible reads start at the leading edge. At a boundary work
       // from the other side of the screen to avoid duplicating them.
       const span=endpoint?Math.min(128,Math.max(32,mmScreenRows)):32;
@@ -1887,7 +1951,7 @@ async function mmWarmLocalGallery(todo,edge,token){
     // When the forecast reaches an endpoint, finish that screen before
     // adding unrelated rows. Otherwise small files in the library prefix
     // can displace the last, more expensive covers on every delivery.
-    if(!endpoint||!batch.size){
+    if((!endpoint&&!returning)||!batch.size){
       const candidates=mmPriorityThumbs(direction);
       for(const [path,card] of candidates){
         if(card?.dataset?.modelVisible!=='false'&&remaining.has(path))batch.add(path);
@@ -1994,6 +2058,7 @@ function mmSyncPlanOnProfileChange(){
   const name = document.documentElement.dataset.performanceProfile || '';
   if(name === mmPlanSnapshot) return;
   mmPlanSnapshot = name;
+  mmClearParked();
   mmTrimCoverCache();                              // 换到低档时把缓存收回来
   mmPrefetchAllCovers(); // Also cancel pending batches when switching to low.
 }
@@ -2324,6 +2389,11 @@ function mountModelCard(card,mountedNear=false){
   }
   card.innerHTML=modelCardBody(row,i);
   card.removeAttribute('data-mm-deferred');
+  const saved=mmTakeThumb(row.path);
+  if(saved&&!saved.isConnected&&saved.getAttribute('src')===state.coverCache.get(row.path)){
+    saved.dataset.idx=String(i);
+    card.querySelector('.ms-img').replaceWith(saved);
+  }
   const ratio=mmSlotRatios.get(card);
   // Reserve the measured space before decode, then let the browser
   // use the intrinsic ratio without a second inline style write.
@@ -2338,6 +2408,7 @@ function unmountModelCard(card){
   if(img.naturalWidth&&img.naturalHeight)mmSlotRatios.set(card,img.naturalWidth+'/'+img.naturalHeight);
   else if(img.style.aspectRatio)mmSlotRatios.set(card,img.style.aspectRatio.replace(/^auto /,''));
   img.onload=img.onerror=null;
+  mmParkThumb(img,true);
   mmThumbObserver.unobserve(card);
   const nodes=mmThumbNodes.get(path);
   nodes?.delete(img);

@@ -27,7 +27,11 @@ html[data-endfield=true] #detailPanel .ef-inspector-more{border:0!important;bord
 
 #mmMasonry{width:100%;min-width:0}html[data-endfield=true] #mmTable tbody tr{content-visibility:auto;contain-intrinsic-size:auto 78px}
 
-html[data-endfield=true] body #mmTable .ml-cover{position:absolute;inset:0 auto 0 0;width:52%;overflow:hidden;pointer-events:none;z-index:0;mask-image:linear-gradient(90deg,#000 0%,#000b 40%,transparent 100%)}
+/* A block stack preserves the same row widths and spacing without
+   recalculating a flex column as skipped rows acquire their real height. */
+html[data-endfield=true] #mmTable tbody{display:block}
+html[data-endfield=true] #mmTable tbody tr+tr{margin-top:8px}
+html[data-endfield=true] body #mmTable .ml-cover{contain:strict;position:absolute;inset:0 auto 0 0;width:52%;overflow:hidden;pointer-events:none;z-index:0;mask-image:linear-gradient(90deg,#000 0%,#000b 40%,transparent 100%)}
 html[data-endfield=true] body #mmTable .ml-cover .ml-thumb{position:static!important;display:block!important;width:100%!important;height:100%!important;object-fit:cover;object-position:center center;mask-image:none;aspect-ratio:auto!important}
 
 /* Visibility skips offscreen paint without paint containment clipping selected halos.
