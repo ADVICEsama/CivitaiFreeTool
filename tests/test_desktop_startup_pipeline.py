@@ -229,6 +229,45 @@ class DesktopPipelineTests(unittest.TestCase):
         with patch('webui._cover_for', side_effect=rescan):
             self.assertEqual(api.warm_gallery([path], 320), {})
 
+    @patch('webui.os.cpu_count', return_value=16)
+    def test_warm_forecast_accounts_for_pending_decodes_and_rescan(self, _):
+        from concurrent.futures import Future, wait
+        api = self.client
+        api.cfg['performance_profile'] = 'extreme'
+        api._ensure_gallery_pool()
+        path = str(self.root / 'next.safetensors')
+        Image.new('RGB', (32, 32), 'blue').save(self.root / 'next.cover.png')
+
+        for rescan in (False, True):
+            with self.subTest(rescan=rescan):
+                api.mm_scan_state = dict(rows=[dict(path=path, has_cover=True)])
+                pending = {i: Future() for i in range(api._cover_lookahead)}
+                api._cover_pending = pending.copy()
+                order = []
+
+                def finish(jobs, **kwargs):
+                    if not order:
+                        order.append('prior')
+                        self.assertTrue(set(jobs).issubset(pending.values()))
+                        if rescan:
+                            api.mm_scan_state = dict(rows=[])
+                        for job in pending.values():
+                            job.set_result('old')
+                        api._cover_pending.clear()
+                    return wait(jobs, **kwargs)
+
+                def submit(*args):
+                    order.append('next')
+                    job = Future()
+                    job.set_result(None)
+                    return job
+
+                with patch('concurrent.futures.wait', side_effect=finish), \
+                        patch.object(api, '_queue_gallery_thumb', side_effect=submit):
+                    result = api.warm_gallery([path], 320)
+                self.assertEqual(order, ['prior'] if rescan else ['prior', 'next'])
+                self.assertEqual(result, {} if rescan else {path: None})
+
     def test_batch_matches_serial_resize_and_disk_hits_skip_pillow(self):
         paths = []
         for ext in ['png', 'jpg']:

@@ -19,8 +19,6 @@
    const height=entry.borderBoxSize?.[0]?.blockSize||entry.contentRect.height;
    const span=Math.max(1,Math.ceil((height+12)/8));
    if(card.style.getPropertyValue('--mm-span')!==String(span))card.style.setProperty('--mm-span',span);
-   const intrinsic='auto '+Math.round(entry.contentRect.height*1000)/1000+'px';
-   if(card.style.containIntrinsicHeight!==intrinsic)card.style.containIntrinsicHeight=intrinsic;
    if(!card.hasAttribute('data-measured'))card.setAttribute('data-measured','');
   }
  });

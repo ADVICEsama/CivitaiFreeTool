@@ -1566,10 +1566,11 @@ function mmInvalidateCover(path){
   mmCoverReads.delete(path);
   mmWarming.delete(path);
 }
-const mmCardWindowMargin={rootMargin:'240px 0px',scrollMargin:'240px 0px'};
+// Mount at the same boundary as the normal card visibility observer.
+const mmCardWindowMargin={rootMargin:'220px',scrollMargin:'160px 0px'};
 let mmThumbObserver=null,mmThumbQueue=new Map(),mmThumbNodes=new Map(),mmThumbBusy=false;
 function mmRequiredCoverEdge(){const zoom=Number(document.documentElement.style.zoom)||1,dpr=Math.max(1,devicePixelRatio||1),width=state.mmView==='list'?Math.max(1024,($('#mmTableWrap')?.clientWidth||1200)*.65):Number(state.cfg.masonry_card_width||320);return Math.min(1280,Math.max(320,Math.ceil(width*zoom*dpr/64)*64));}
-function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(wrap&&img.style.aspectRatio&&img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{if(img.getAttribute('src')!==source||state.coverCache.get(path)!==source)return;img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';
+function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{if(img.getAttribute('src')!==source||state.coverCache.get(path)!==source)return;img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';
       if(source.startsWith('file:')&&img.isConnected&&img.dataset.coverNear==='true'){
         mmThumbQueue.set(path,img.closest('.ms-card,tr[data-path]'));void mmPumpThumbs();
       }};img.src=source;}if(wrap)wrap.dataset.ph=phase;}}
@@ -1689,7 +1690,9 @@ for(const host of [$('#mmMasonryViewport'),$('#mmTableWrap'),$('.content')]){
           // the last screen time to drain before direction reverses.
           mmScreenRows=Math.ceil(height/extent*state.display.length);
           const speed=delta/dt,end=mmTravel>0?extent:0;
-          const terminalMs=Math.min(1200,460+mmScreenRows*9);
+          // Allow one extra decode pass for the last screen on dense views.
+          // This changes which paths are warmed, never the request budget.
+          const terminalMs=Math.min(1550,720+mmScreenRows*14);
           const target=(end-leading)/speed<terminalMs?end:leading+speed*460;
           mmLead=Math.max(0,Math.min(state.display.length-1,Math.floor(target/extent*state.display.length)));
         }
@@ -1808,7 +1811,7 @@ function mmStartThumbs(scope){
         img.dataset.coverNear='false';
         mmThumbQueue.delete(path);
         if(!img.hasAttribute('src')||!$('#page-models.active'))continue;
-        if(img.classList.contains('ms-img')&&img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;
+        if(img.classList.contains('ms-img')&&img.naturalWidth&&img.naturalHeight)img.style.aspectRatio='auto '+img.naturalWidth+'/'+img.naturalHeight;
         img.onload=img.onerror=null;
         img.removeAttribute('src');
         continue;
@@ -1821,7 +1824,7 @@ function mmStartThumbs(scope){
   // rootMargin alone is clipped by the inner scroller when the toolbar is
   // pinned. Cards share the slot window; short list rows need a longer lead.
   },scope.id==='mmMasonry'?mmCardWindowMargin:mmDetailObserver?
-     {rootMargin:'1200px 0px',scrollMargin:'1200px 0px'}:{rootMargin:'250px',scrollMargin:'160px 0px'});
+     {rootMargin:'720px 0px',scrollMargin:'720px 0px'}:{rootMargin:'250px',scrollMargin:'160px 0px'});
   mmObserveThumbs(scope);
 }
 async function loadThumbs(start){if(!start&&state.mmView==='list')mmStartThumbs($('#mmTable tbody'));}
@@ -1869,8 +1872,12 @@ async function mmWarmLocalGallery(todo,edge,token){
       // Visible reads start at the leading edge. At a boundary work
       // from the other side of the screen to avoid duplicating them.
       const span=endpoint?Math.min(128,Math.max(32,mmScreenRows)):32;
+      // Deferred masonry slots underestimate the final heights. Their
+      // screen estimate can cover several batches. Fill the true tail first
+      // so padded slots above the last screen cannot starve its last cards.
+      const tailFirst=endpoint===1&&state.mmView==='masonry'&&span>32;
       for(let i=0;i<span&&batch.size<32;i++){
-        const offset=endpoint?span-1-i:i;
+        const offset=endpoint&&!tailFirst?span-1-i:i;
         const path=state.display[mmLead-direction*offset]?.path;
         if(!path||!remaining.has(path))continue;
         if((mmCoverEdges.get(path)||0)>=edge)remaining.delete(path);
@@ -1909,8 +1916,11 @@ async function mmWarmLocalGallery(todo,edge,token){
       if(!Object.hasOwn(result,path))continue; // Still decoding.
       remaining.delete(path);
       const src=result[path];
-      if(typeof src!=='string'||!src.startsWith('file:')||mmCoverReads.has(path)||
+      if(typeof src!=='string'||!src.startsWith('file:')||mmCoverReads.get(path)?.edge>edge||
           (mmCoverEdges.get(path)||0)>=edge)continue;
+      // This path is ready even if another item in the foreground batch
+      // is slow. Its older bridge reply must not replace the local URL.
+      mmCoverReads.delete(path);
       state.coverCache.set(path,src);
       if(currentEdge<=edge)mmThumbQueue.delete(path);
       mmCoverEdges.set(path,edge);
@@ -2282,8 +2292,9 @@ function renderMasonry(rows) {
     mmObserveThumbs(template.content);
     root.append(template.content);
     if(!deferred)window.CFTModelManagement?.observeCards(cards);
-    if(mmCardWindow)for(const card of cards)mmCardWindow.observe(card);
-    window.CFTModelCards?.observeCards(cards);
+    if(mmCardWindow){
+      for(const card of cards)mmCardWindow.observe(card);
+    }else window.CFTModelCards?.observeCards(cards);
     root.dataset.renderedCount=String(offset);
     if(offset<rows.length){requestAnimationFrame(append);return;}
     root.dataset.rendering='false';
@@ -2314,7 +2325,9 @@ function mountModelCard(card,mountedNear=false){
   card.innerHTML=modelCardBody(row,i);
   card.removeAttribute('data-mm-deferred');
   const ratio=mmSlotRatios.get(card);
-  if(ratio)card.querySelector('.ms-img').style.aspectRatio=ratio;
+  // Reserve the measured space before decode, then let the browser
+  // use the intrinsic ratio without a second inline style write.
+  if(ratio)card.querySelector('.ms-img').style.aspectRatio='auto '+ratio;
   window.CFTModelManagement?.observeCards([card]);
   mmObserveThumbs(card,mountedNear);
 }
@@ -2323,7 +2336,7 @@ function unmountModelCard(card){
   const img=card.querySelector('.ms-img'),path=card.dataset.path;
   if(!img)return;
   if(img.naturalWidth&&img.naturalHeight)mmSlotRatios.set(card,img.naturalWidth+'/'+img.naturalHeight);
-  else if(img.style.aspectRatio)mmSlotRatios.set(card,img.style.aspectRatio);
+  else if(img.style.aspectRatio)mmSlotRatios.set(card,img.style.aspectRatio.replace(/^auto /,''));
   img.onload=img.onerror=null;
   mmThumbObserver.unobserve(card);
   const nodes=mmThumbNodes.get(path);
@@ -2338,8 +2351,16 @@ function createCardWindow(root){
     if(observer!==mmCardWindow||mmThumbScope!==root||!$('#page-models.active'))return;
     for(const entry of entries){
       if(entry.target.parentNode!==root)continue;
-      if(entry.isIntersecting)mountModelCard(entry.target,true);
-      else unmountModelCard(entry.target);
+      // Set visibility with the slot change, not in a second callback
+      // that would cascade new styles through the just-mounted subtree.
+      const card=entry.target;
+      if(entry.isIntersecting){
+        card.dataset.modelVisible='true';
+        mountModelCard(card,true);
+      }else{
+        unmountModelCard(card);
+        card.dataset.modelVisible='false';
+      }
     }
     // One pump per notification rather than per mount.
     if(mmThumbQueue.size)void mmPumpThumbs();

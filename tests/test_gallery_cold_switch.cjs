@@ -229,6 +229,10 @@ const server=require('../scripts/preview_endfield_settings.cjs');
       state.display=Array.from({length:40},(_,i)=>({path:'end-'+i}));
       mmTravelUntil=0;mmLead=39;mmScreenRows=12;
       await mmWarmLocalGallery(['end-0','end-39','end-37'],320,mmPrefetchToken);
+      // A dense masonry projection can span more than a native window.
+      // An overestimated leading row must not displace the true tail.
+      mmScreenRows=40;
+      await mmWarmLocalGallery(state.display.map(row=>row.path),320,mmPrefetchToken);
       return orders;
     }finally{
       api.call=original;mmThumbQueue=queue;state.mmView=view;state.display=display;
@@ -237,7 +241,9 @@ const server=require('../scripts/preview_endfield_settings.cjs');
   });
   assert.deepEqual(reversal,[
     ['warm-20','warm-8','warm-4','warm-2'],['warm-2','warm-4','warm-8'],
-    ['end-37','end-39'],['end-0']
+    ['end-37','end-39'],['end-0'],
+    Array.from({length:32},(_,i)=>'end-'+(39-i)),
+    Array.from({length:8},(_,i)=>'end-'+(7-i))
   ]);
   assert.deepEqual(errors,[]);
   console.log('PASS 415 cards / cached first image [ms,count]',first,'/ deep scroll / interrupted render / both themes');

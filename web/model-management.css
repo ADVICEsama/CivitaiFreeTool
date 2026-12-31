@@ -36,6 +36,8 @@ html[data-endfield=true] body #mmMasonry .ms-card[data-model-visible=false],
 html[data-endfield=true] body #mmMasonry .ms-card[data-model-visible=false] *{visibility:hidden!important}
 html[data-endfield=true] body #mmMasonry .ms-card[data-model-visible=false]:is(:before,:after){animation-play-state:paused!important}
 
+/* The row span belongs to the slot, not its entire title/image subtree. */
+@property --mm-span {syntax:"*";inherits:false}
 /* Native CSS grid owns all columns; card spans preserve the waterfall without JS lane containers. */
 html[data-endfield=true] body #mmMasonry[data-model-view=masonry]{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(min(100%,calc(var(--model-card-width,220px) * .95)),1fr));grid-auto-rows:8px;grid-auto-flow:row;column-gap:12px;row-gap:0;align-content:start;align-items:start;column-width:auto!important;column-count:auto!important;box-sizing:border-box}
 html[data-endfield=true] body #mmMasonry[data-model-view=masonry]>.ms-card{width:100%;margin:0!important;align-self:start;grid-row-end:span var(--mm-span,40);contain:layout style;content-visibility:visible}

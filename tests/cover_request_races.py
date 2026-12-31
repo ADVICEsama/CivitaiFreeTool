@@ -68,6 +68,25 @@ def check(page):
       batches[2].resolve({[fast]:disk,[slow]:disk});
       await cancelled;
       verify(!state.coverCache.has(fast)&&!state.coverCache.has(slow),'stale disk result');
+      // A ready local file can win against the same preview, not a higher
+      // resolution request. The losing bridge response must stay obsolete.
+      let release;
+      api.call=method=>method==='warm_gallery'?Promise.resolve({[fast]:disk}):
+        new Promise(resolve=>{release=resolve;});
+      const preview=mmReadCovers([fast],320);
+      await mmWarmLocalGallery([fast],320,mmPrefetchToken);
+      verify(state.coverCache.get(fast)===disk,'ready preview blocked by slow batch');
+      release({[fast]:'late'});
+      await preview;
+      verify(state.coverCache.get(fast)===disk,'late bridge overwrote disk hit');
+      mmInvalidateCover(fast);
+      const detail=mmReadCovers([fast],960);
+      await mmWarmLocalGallery([fast],320,mmPrefetchToken);
+      verify(mmCoverReads.get(fast)?.edge===960,'detail read cancelled by preview');
+      release({[fast]:'detail'});
+      await detail;
+      verify(mmCoverEdges.get(fast)===960,'detail resolution lost');
+      api.call=original;
     }""")
 
 if __name__=='__main__':

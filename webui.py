@@ -3158,9 +3158,17 @@ class Api:
         running, urls = {}, {}
         deadline = time.monotonic() + .12
 
-        def collect():
-            finished, _ = wait(running, return_when=FIRST_COMPLETED)
+        # Partial replies leave work in the shared pool. Charge that work
+        # to the next forecast, without claiming another request's results.
+        with self._cover_cache_lock:
+            carried = set(self._cover_pending.values())
+
+        def collect(jobs):
+            finished, _ = wait(jobs, return_when=FIRST_COMPLETED)
+            carried.difference_update(finished)
             for future in finished:
+                if future not in running:
+                    continue
                 path, cache_file = running.pop(future)
                 urls[path] = None  # Normal reads handle failures and memory-only hits.
                 try:
@@ -3202,19 +3210,25 @@ class Api:
         for _, path, cover, cached in candidates():
             if self.mm_scan_state is not scan:
                 return {}
-            while len(running) >= self._cover_prefetch_limit:
-                collect()
+            while (len(running) >= self._cover_prefetch_limit
+                   or len(carried) + len(running) >= self._cover_lookahead):
+                if urls and carried:
+                    return urls if self.mm_scan_state is scan else {}
+                collect(carried | running.keys())
                 # Deliver completed work while a small bounded look-ahead
                 # remains in flight, so bridge round trips don't idle the pool.
                 if urls and (len(urls) >= 12 or time.monotonic() >= deadline):
                     return urls if self.mm_scan_state is scan else {}
+            if self.mm_scan_state is not scan:
+                return {}
             try:
                 future = self._queue_gallery_thumb(path, cover, size)
+                carried.discard(future)
                 running[future] = (path, cached)
             except (OSError, ValueError):
                 urls[path] = None
         while running:
-            collect()
+            collect(running)
             if urls and time.monotonic() >= deadline:
                 break
         return urls if self.mm_scan_state is scan else {}
