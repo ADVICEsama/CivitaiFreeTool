@@ -1557,8 +1557,7 @@ class Api:
             self._initial_inventory = self.mm_scan_state
             state = self.mm_scan_state
             done = self._scan_done
-            if (self.cfg.get("performance_profile") in ("extreme", "high")
-                    and self.cfg.get("default_view") != "list"):
+            if self.cfg.get("performance_profile") in ("extreme", "high"):
                 threading.Thread(target=self._prime_startup_covers, args=(state, done),
                                  daemon=True, name="cft-first-covers").start()
 
@@ -1572,13 +1571,20 @@ class Api:
             width = float(self.cfg.get("masonry_card_width") or 220)
             zoom = float(self.cfg.get("ui_zoom") or 100) / 100
             edge = min(1280, max(320, math.ceil(width * zoom / 64) * 64))
+            # Large desktop lists use the same small first pass as the grid.
+            # Leave full-width detail to the settled viewport, not the scan.
+            preview_list = self.cfg.get("default_view") == "list"
+            if preview_list:
+                if len(state["rows"]) < 24:
+                    return
+                edge = 320
             favorites = set(self.cfg.get("model_favorites") or [])
             # The requested thumbnail edge and the number of visible grid
             # cells are separate settings. Match the actual startup view.
             cell = self.cfg.get("model_grid_size", 220) if self.cfg.get("default_view") == "grid" else width
             dense = (self.cfg.get("performance_profile") == "extreme" and edge <= 512
-                     and (os.cpu_count() or 2) >= 12 and cell <= 180)
-            first = heapq.nsmallest(128 if dense else 8, state["rows"],
+                     and (os.cpu_count() or 2) >= 12 and (preview_list or cell <= 180))
+            first = heapq.nsmallest(192 if dense else 8, state["rows"],
                                     key=lambda r: (r["path"] not in favorites, r["name"].casefold()))
             if dense:
                 # Maintain a rolling head start, not a sequence of barriers
@@ -1586,9 +1592,13 @@ class Api:
                 from concurrent.futures import FIRST_COMPLETED, wait
                 self._ensure_gallery_pool()
                 active = set()
+                # Admit only a small first wave alongside CLR/WebView startup.
+                # After that, grow only within the speculative worker budget.
+                limit = 4
                 for row in first:
-                    if len(active) >= 4:
+                    if len(active) >= limit:
                         _, active = wait(active, return_when=FIRST_COMPLETED)
+                        limit = min(7, self._cover_prefetch_limit)
                     if getattr(self, "_initial_inventory", None) is not state:
                         break
                     if not row.get("has_cover"):
@@ -3124,8 +3134,9 @@ class Api:
                 if cores >= 8 and profile in ("high", "extreme"):
                     workers = min(10, cores - 6) if profile == "extreme" and cores >= 12 else 4
                 self._cover_lookahead = min(8, workers + 2) if workers > 2 else 0
-                # Number of outstanding jobs, not additional threads.
-                self._cover_prefetch_limit = workers + workers // 2 if workers >= 6 else workers - 1
+                # Do not queue another wave ahead of newly visible covers.
+                # Leave room for foreground jobs when the scroller jumps.
+                self._cover_prefetch_limit = workers - (2 if workers >= 6 else 1)
                 self._cover_pending = {}
                 self._cover_pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="cft-gallery")
 

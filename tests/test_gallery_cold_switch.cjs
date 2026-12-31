@@ -175,6 +175,37 @@ const server=require('../scripts/preview_endfield_settings.cjs');
   });
   assert(paused,'minimize discarded pending visible cover');
   await page.waitForFunction(()=>!mmThumbQueue.size&&document.querySelector('#mmTable img.thumb[data-cover-near=true]')?.naturalWidth);
+  // Exercise the desktop two-pass loader using the same synthetic JPEGs.
+  await page.evaluate(()=>{
+    const original=api.call.bind(api);
+    const preview=mmUseListPreview;
+    window.detailReads=[];
+    api.call=async(method,...args)=>{
+      if(method!=='get_covers')return original(method,...args);
+      const [paths,edge]=args;
+      window.detailReads.push({paths,edge});
+      return Object.fromEntries(paths.map(path=>[path,state.coverCache.get(path).split(',')[1].split('#')[0]]));
+    };
+    for(const row of state.display)mmCoverEdges.set(row.path,320);
+    mmUseListPreview=()=>true;
+    mmStartThumbs(document.querySelector('#mmTable tbody'));
+    mmUseListPreview=preview;
+  });
+  await page.waitForFunction(()=>mmDetailRows.size&&[...mmDetailRows].every(
+    row=>mmCoverEdges.get(row.dataset.path)===mmRequiredCoverEdge()));
+  const detail=await page.evaluate(async()=>{
+    const reads=window.detailReads;
+    const upgraded=reads.length>0&&reads.every(r=>r.edge>320&&r.paths.length<=2);
+    const offscreen=[...document.querySelectorAll('#mmTable tbody tr')].some(
+      r=>!mmDetailRows.has(r)&&mmCoverEdges.get(r.dataset.path)===320);
+    for(const r of mmDetailRows)mmCoverEdges.set(r.dataset.path,320);
+    mmScheduleDetail();
+    const count=reads.length;
+    mmSetView('grid');
+    await new Promise(done=>setTimeout(done,260));
+    return [upgraded,offscreen,!mmDetailObserver&&!mmDetailRows.size,reads.length===count];
+  });
+  assert.deepEqual(detail,[true,true,true,true],'refine only settled visible rows, cancel on switch');
   assert.deepEqual(errors,[]);
   console.log('PASS 415 cards / cached first image [ms,count]',first,'/ deep scroll / interrupted render / both themes');
  }finally{await browser.close();server.close();}

@@ -94,6 +94,21 @@ class DesktopPipelineTests(unittest.TestCase):
                 self.client._start_initial_inventory()
             scan.assert_not_called()
 
+    def test_list_warms_preview_only_and_skips_short_inventories(self):
+        api = self.client
+        api.cfg.update(performance_profile="high", default_view="list",
+                       masonry_card_width=420, ui_zoom=150)
+        done = threading.Event()
+        done.set()
+        snap = api._initial_inventory = dict(rows=[
+            dict(path=str(i), name=str(i), has_cover=True) for i in range(23)])
+        with patch.object(api, "get_covers") as fetch:
+            api._prime_startup_covers(snap, done)
+            fetch.assert_not_called()
+            snap["rows"].append(dict(path="23", name="23", has_cover=True))
+            api._prime_startup_covers(snap, done)
+            self.assertEqual([c.args[1] for c in fetch.call_args_list], [320] * 4)
+
     def test_warming_stops_when_frontend_takes_over(self):
         api = self.client
         event = threading.Event()

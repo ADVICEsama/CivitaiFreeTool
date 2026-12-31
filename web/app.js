@@ -1402,6 +1402,7 @@ function mmScanIfNeeded() {
 function mmResumeCovers(){
   if(document.hidden||!$('#page-models.active'))return;
   if(mmThumbQueue.size)mmPumpThumbs();
+  if(mmDetailObserver)mmScheduleDetail();
   if(mmPrefetchPaused&&!mmScanPolling)mmPrefetchAllCovers();
 }
 document.addEventListener('visibilitychange',mmResumeCovers);
@@ -1568,7 +1569,7 @@ function mmInvalidateCover(path){
 const mmCardWindowMargin={rootMargin:'600px 0px',scrollMargin:'600px 0px'};
 let mmThumbObserver=null,mmThumbQueue=new Map(),mmThumbNodes=new Map(),mmThumbBusy=false;
 function mmRequiredCoverEdge(){const zoom=Number(document.documentElement.style.zoom)||1,dpr=Math.max(1,devicePixelRatio||1),width=state.mmView==='list'?Math.max(1024,($('#mmTableWrap')?.clientWidth||1200)*.65):Number(state.cfg.masonry_card_width||320);return Math.min(1280,Math.max(320,Math.ceil(width*zoom*dpr/64)*64));}
-function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{if(img.getAttribute('src')!==source||state.coverCache.get(path)!==source)return;img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';
+function mmApplyThumb(path,source,phase){for(const img of mmThumbNodes.get(path)||[]){if(!img.isConnected||img.dataset.coverNear!=='true')continue;const wrap=img.closest('.ms-img-wrap');if(source&&img.getAttribute('src')!==source){img.onload=()=>{if(wrap&&img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;if(wrap)wrap.dataset.ph='ok';};img.onerror=()=>{if(img.getAttribute('src')!==source||state.coverCache.get(path)!==source)return;img.removeAttribute('src');mmInvalidateCover(path);if(wrap)wrap.dataset.ph='fail';
       if(source.startsWith('file:')&&img.isConnected&&img.dataset.coverNear==='true'){
         mmThumbQueue.set(path,img.closest('.ms-card,tr[data-path]'));void mmPumpThumbs();
       }};img.src=source;}if(wrap)wrap.dataset.ph=phase;}}
@@ -1585,6 +1586,7 @@ function mmTrimCoverCache(){
 const mmCoverReads=new Map(),mmWarming=new Set();
 function mmResetCoverRequests(){
   ++mmPrefetchToken;
+  clearTimeout(mmDetailTimer);++mmDetailGeneration;
   mmCoverReads.clear();mmWarming.clear();
   mmMissingCovers.clear();
 }
@@ -1636,28 +1638,67 @@ async function mmReadCovers(paths,edge,next=[]){
   }
   await Promise.all(waiting);
 }
-// For a moving grid, prefer the edge entering the viewport. FIFO favors
-// cards about to leave, so a fast sweep can remain blank despite busy workers.
-let mmTravel=0,mmTravelUntil=0;
-for(const host of [$('#mmMasonryViewport'),$('.content')]){
+// Keep fast list sweeps off the full-width JPEG bridge. Reuse the native
+// thumbnail cache first, then refine only the rows still visible at rest.
+let mmDetailObserver=null,mmDetailTimer=0,mmDetailGeneration=0;
+const mmDetailRows=new Set();
+function mmUseListPreview(){
+  const plan=mmPlan();
+  return location.protocol==='file:'&&state.display.length>=24&&
+    (plan===MM_PROFILE_PLAN.extreme||plan===MM_PROFILE_PLAN.high);
+}
+function mmPreviewEdge(){return mmDetailObserver?320:mmRequiredCoverEdge();}
+function mmScheduleDetail(){
+  clearTimeout(mmDetailTimer);
+  const generation=++mmDetailGeneration;
+  if(!mmDetailObserver||!mmDetailRows.size)return;
+  mmDetailTimer=setTimeout(async()=>{
+    const active=()=>generation===mmDetailGeneration&&!document.hidden&&state.mmView==='list'&&$('#page-models.active');
+    if(!active())return;
+    if(mmThumbBusy||mmThumbQueue.size){mmScheduleDetail();return;}
+    const edge=mmRequiredCoverEdge();
+    const paths=[...mmDetailRows].map(row=>row.dataset.path).filter(p=>state.coverCache.has(p)&&(mmCoverEdges.get(p)||0)<edge);
+    for(let i=0;i<paths.length&&active();i+=2)await mmReadCovers(paths.slice(i,i+2),edge);
+  },160);
+}
+// Visible reads follow the leading edge. Background reads can look one
+// decode round trip further ahead without growing the worker queue.
+let mmLead=null,mmTravel=0,mmTravelUntil=0;
+for(const host of [$('#mmMasonryViewport'),$('#mmTableWrap'),$('.content')]){
   if(!host)continue;
-  let last=0;
+  let last=0,when=0;
   host.addEventListener('scroll',()=>{
     const top=host.scrollTop;
-    if(top!==last&&state.mmView==='grid'&&$('#page-models.active')){
+    if(top!==last&&$('#page-models.active')){
+      if(mmDetailObserver)mmScheduleDetail();
+      const now=performance.now(),dt=now-when;
       mmTravel=Math.sign(top-last);
-      mmTravelUntil=performance.now()+180;
+      mmTravelUntil=now+180;
+      mmLead=null;
+      // Forecast only continuous sweeps in the pinned inventory. Do not
+      // project scrollbar jumps, paged results or the outer page scroller.
+      if(host.id&&when&&dt>0&&dt<160&&!state.cfg?.model_pagination){
+        const height=host.clientHeight,delta=top-last;
+        if(height&&Math.abs(delta)<height&&Math.abs(delta)/dt>height/1800){
+          const extent=host.scrollHeight;
+          const leading=top+(mmTravel>0?height:0);
+          const target=leading+delta*300/dt;
+          mmLead=Math.max(0,Math.min(state.display.length-1,Math.floor(target/extent*state.display.length)));
+        }
+      }
+      when=now;
     }
     last=top;
   },{passive:true});
 }
 function mmGridDirection(){
-  return state.mmView==='grid'&&performance.now()<mmTravelUntil?mmTravel:0;
+  return performance.now()<mmTravelUntil?mmTravel:0;
 }
 function mmPriorityThumbs(direction){
   if(!direction)return mmThumbQueue;
-  const index=entry=>Number(entry[1]?.dataset?.idx??-1);
-  return [...mmThumbQueue].sort((a,b)=>direction*(index(b)-index(a)));
+  // Read each DOM index once rather than on every sort comparison.
+  return Array.from(mmThumbQueue,([path,card])=>[path,card,Number(card?.dataset?.idx??-1)])
+    .sort((a,b)=>direction*(b[2]-a[2]));
 }
 async function mmPumpThumbs(){
   if(mmThumbBusy)return;
@@ -1670,7 +1711,8 @@ async function mmPumpThumbs(){
       // Prefer cards already in the paint window to speculative rows.
       // The visibility observer supplies this flag without a forced layout.
       const near=[],ahead=[];
-      const direction=mmGridDirection(),candidates=mmPriorityThumbs(direction);
+      const direction=mmGridDirection();
+      const candidates=state.mmView==='masonry'?mmThumbQueue:mmPriorityThumbs(direction);
       for(const [path,card] of candidates){
         (card?.dataset?.modelVisible==='false'?ahead:near).push(path);
         if(near.length===4)break;
@@ -1700,14 +1742,20 @@ async function mmPumpThumbs(){
       // A bridge read already yields to WebView2. Only yield an extra
       // frame for a burst of synchronous memory hits, not after every I/O.
       const start=performance.now();
-      await mmReadCovers(batch,mmRequiredCoverEdge(),[...upcoming]);
+      await mmReadCovers(batch,mmPreviewEdge(),[...upcoming]);
       if(mmThumbQueue.size&&performance.now()-start<2)await new Promise(requestAnimationFrame);
     }
-  }finally{mmThumbBusy=false;}
+  }finally{mmThumbBusy=false;if(mmDetailObserver)mmScheduleDetail();}
 }
 // Only near-viewport images get a src. A cached data URL is not a reason
 // to ask the browser to parse/decode every cover in the entire inventory.
 let mmThumbScope=null;
+function mmQueueNearThumb(img,card,edge){
+  const path=img.dataset.path;
+  img.dataset.coverNear='true';
+  if(state.coverCache.has(path))mmApplyThumb(path,state.coverCache.get(path),'ok');
+  if(!mmMissingCovers.has(path)&&(!state.coverCache.has(path)||(mmCoverEdges.get(path)||0)<edge))mmThumbQueue.set(path,card);
+}
 function mmObserveThumbs(scope,mountedNear=false){
   for(const img of scope.querySelectorAll('img.ms-img[data-path],img.thumb[data-path]')){
     // Source assignment is already limited to the observer window. A
@@ -1716,17 +1764,29 @@ function mmObserveThumbs(scope,mountedNear=false){
     const path=img.dataset.path;
     if(!mmThumbNodes.has(path))mmThumbNodes.set(path,new Set());
     mmThumbNodes.get(path).add(img);
-    // A virtual card was just mounted by the overscan observer. Reuse its
-    // cached source now rather than waiting a frame for the second observer.
-    if(mountedNear&&state.coverCache.has(path)){
-      img.dataset.coverNear='true';
-      mmApplyThumb(path,state.coverCache.get(path),'ok');
-    }
-    mmThumbObserver.observe(img.closest('.ms-card,tr[data-path]')||img);
+    const card=img.closest('.ms-card,tr[data-path]')||img;
+    // The slot observer already confirmed this card is inside the exact
+    // same preload band. Start cold reads now as well as applying hot hits.
+    if(mountedNear)mmQueueNearThumb(img,card,mmRequiredCoverEdge());
+    else if(img.dataset.coverNear==='true')delete img.dataset.coverNear;
+    mmThumbObserver.observe(card);
+    mmDetailObserver?.observe(card);
   }
 }
 function mmStartThumbs(scope){
   mmThumbObserver?.disconnect();mmThumbQueue.clear();
+  mmLead=null;mmTravelUntil=0;
+  mmDetailObserver?.disconnect();mmDetailObserver=null;mmDetailRows.clear();
+  mmScheduleDetail();
+  if(scope.id!=='mmMasonry'&&mmUseListPreview()){
+    mmDetailObserver=new IntersectionObserver((entries,observer)=>{
+      if(observer!==mmDetailObserver)return;
+      for(const e of entries){
+        if(e.isIntersecting)mmDetailRows.add(e.target);else mmDetailRows.delete(e.target);
+      }
+      mmScheduleDetail();
+    });
+  }
   mmThumbNodes=new Map();mmThumbScope=scope;
   mmThumbObserver=new IntersectionObserver((entries,observer)=>{
     if(observer!==mmThumbObserver)return;
@@ -1735,23 +1795,24 @@ function mmStartThumbs(scope){
       const img=e.target.querySelector('img.ms-img[data-path],img.thumb[data-path]');
       if(!img||!img.isConnected)continue;
       const path=img.dataset.path;
-      img.dataset.coverNear=String(e.isIntersecting);
       if(!e.isIntersecting){
+        img.dataset.coverNear='false';
         mmThumbQueue.delete(path);
         if(!img.hasAttribute('src')||!$('#page-models.active'))continue;
-        if(img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;
+        if(img.classList.contains('ms-img')&&img.naturalWidth&&img.naturalHeight)img.style.aspectRatio=img.naturalWidth+'/'+img.naturalHeight;
         img.onload=img.onerror=null;
         img.removeAttribute('src');
         continue;
       }
-      edge??=mmRequiredCoverEdge();
-      if(state.coverCache.has(path))mmApplyThumb(path,state.coverCache.get(path),'ok');
-      if(!mmMissingCovers.has(path)&&(!state.coverCache.has(path)||(mmCoverEdges.get(path)||0)<edge))mmThumbQueue.set(path,e.target);
+      if(img.dataset.coverNear==='true')continue;
+      edge??=mmPreviewEdge();
+      mmQueueNearThumb(img,e.target,edge);
     }
     mmPumpThumbs();
   // rootMargin alone is clipped by the inner scroller when the toolbar is
   // pinned. Keep this band inside createCardWindow's 600px mount window.
-  },scope.id==='mmMasonry'?mmCardWindowMargin:{rootMargin:'250px',scrollMargin:'160px 0px'});
+  },scope.id==='mmMasonry'?mmCardWindowMargin:mmDetailObserver?
+     {rootMargin:'1000px 0px',scrollMargin:'1000px 0px'}:{rootMargin:'250px',scrollMargin:'160px 0px'});
   mmObserveThumbs(scope);
 }
 async function loadThumbs(start){if(!start&&state.mmView==='list')mmStartThumbs($('#mmTable tbody'));}
@@ -1789,7 +1850,16 @@ async function mmWarmLocalGallery(todo,edge,token){
     // Re-evaluate priority every delivery. A scrollbar jump or a reversal
     // must not wait behind the entire prefix of the library.
     const batch=new Set();
-    const candidates=mmPriorityThumbs(mmGridDirection());
+    const direction=mmGridDirection();
+    const candidates=state.mmView==='masonry'?mmThumbQueue:mmPriorityThumbs(direction);
+    // Spend a bounded part of the existing native batch on the incoming
+    // edge. Foreground get_covers still serves the current viewport first.
+    if(direction&&mmLead!==null&&mmThumbQueue.size>=8){
+      for(let i=0;i<24;i++){
+        const path=state.display[mmLead-direction*i]?.path;
+        if(path&&remaining.has(path))batch.add(path);
+      }
+    }
     for(const [path,card] of candidates){
       if(card?.dataset?.modelVisible!=='false'&&remaining.has(path))batch.add(path);
       if(batch.size>=32)break;
@@ -1810,7 +1880,7 @@ async function mmWarmLocalGallery(todo,edge,token){
     const result=await api.call('warm_gallery',[...batch],edge);
     if(token!==mmPrefetchToken)return {cancelled:true,done};
     if(!result||typeof result!=='object'||!Object.keys(result).some(p=>batch.has(p)))throw Error('Native gallery unavailable');
-    const currentEdge=mmRequiredCoverEdge();
+    const currentEdge=mmPreviewEdge();
     for(const path of batch){
       if(!mmWarming.delete(path)){remaining.delete(path);continue;}
       if(!Object.hasOwn(result,path))continue; // Still decoding.
@@ -1836,7 +1906,7 @@ async function mmPrefetchAllCovers(){
   const plan = mmPlan();
   if(!plan.prefetch)return {total:0,skipped:'profile'};
   if(document.hidden||!$('#page-models.active')){mmPrefetchPaused=true;return {paused:true};}
-  const edge=mmRequiredCoverEdge(),all=mmAllCoverPaths().slice(0,plan.cacheEntries);
+  const edge=mmPreviewEdge(),all=mmAllCoverPaths().slice(0,plan.cacheEntries);
   const todo=all.filter(p=>(!state.coverCache.has(p)||(mmCoverEdges.get(p)||0)<edge)&&!mmMissingCovers.has(p));
   if(location.protocol==='file:'&&edge<=512&&todo.length>=24&&
      (plan===MM_PROFILE_PLAN.extreme||plan===MM_PROFILE_PLAN.high)&&
@@ -2242,6 +2312,8 @@ function createCardWindow(root){
       if(entry.isIntersecting)mountModelCard(entry.target,true);
       else unmountModelCard(entry.target);
     }
+    // One pump per notification rather than per mount.
+    if(mmThumbQueue.size)void mmPumpThumbs();
   },mmCardWindowMargin);
 }
 $('#mmMasonry').addEventListener('focusin',e=>{

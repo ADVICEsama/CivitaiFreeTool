@@ -202,7 +202,7 @@ function setMasonrySize(value,save=false) {
   syncModelImageSizeControl();
   if(save){clearTimeout(masonrySaveTimer);masonrySaveTimer=setTimeout(()=>api.call('save_config',{masonry_card_width:width}).catch(()=>setStatus('图片大小保存失败')),350);}
 }
-function syncModelImageSizeControl(){const grid=state.mmView==='grid',input=$('#mmImageSize'),menu=$('#mmImageSizeControl');if(!input||!menu)return;input.min=grid?'100':'140';input.max=grid?'500':'420';input.value=Number(grid?state.cfg.model_grid_size||220:state.cfg.masonry_card_width||220);const label=(grid?'方格':'瀑布流')+'图片大小';input.setAttribute('aria-label',label);menu.setAttribute('aria-label',label);$('#mmImageSizeValue').textContent=input.value+' px';}
+function syncModelImageSizeControl(){const grid=state.mmView==='grid',input=$('#mmImageSize'),menu=$('#mmImageSizeControl');if(!input||!menu)return;input.min=grid?'100':'140';input.max=grid?'500':'420';input.value=Number(grid?state.cfg?.model_grid_size||220:state.cfg?.masonry_card_width||220);const label=(grid?'方格':'瀑布流')+'图片大小';input.setAttribute('aria-label',label);menu.setAttribute('aria-label',label);$('#mmImageSizeValue').textContent=input.value+' px';}
 function setActiveModelImageSize(value){if(state.mmView==='grid')window.CFTModelManagement?.setGridSize(value,true);else setMasonrySize(value,true);syncModelImageSizeControl();}
 const MODEL_LIST_SIZES = {3:['完整 · 最大','封面、名称、文件名、作者'],2:['紧凑 · 无封面/作者','名称、本地文件名'],1:['极简 · 名称精简','隐藏封面/作者/本地名；基础、版本等信息列保留']};
 let listSaveTimer=0,listMenuCloseTimer=0,listPersistedSize=null,listSaveGeneration=0;
@@ -586,7 +586,12 @@ function initializeWorkbench() {
   }
   let queued = false;
   new MutationObserver(records => {
-    if (!records.some(record => [...record.addedNodes].some(n=>n.nodeType===1&&!n.matches?.('.ms-card,.ms-stable-column')&&(n.matches?.('button,.page-title,.shortcut-row')||n.querySelector?.('button,.page-title,.shortcut-row')))) || queued) return;
+    // The gallery mounts pre-decorated favorite buttons a row at a time.
+    // Those buttons are excluded by decorateWorkbenchIcons itself.
+    if (queued) return;
+    const selector = 'button:not(.model-fav-toggle),.page-title,.shortcut-row';
+    if (!records.some(record => [...record.addedNodes].some(n => n.nodeType === 1 &&
+        !n.matches('.ms-card,.ms-stable-column') && (n.matches(selector) || n.querySelector(selector))))) return;
     queued = true;
     queueMicrotask(() => { queued = false; decorateWorkbenchIcons(); });
   }).observe(document.body, {childList:true, subtree:true});
